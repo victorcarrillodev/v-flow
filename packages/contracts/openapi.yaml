@@ -1,0 +1,1084 @@
+openapi: 3.1.0
+info:
+  title: V-Flow Local Core API
+  version: 0.1.0
+  description: Local-first REST API for V-Flow daemon (bound to 127.0.0.1 only).
+servers:
+  - url: http://127.0.0.1:47890
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Daemon health status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      responses:
+        "200":
+          description: List of registered projects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+    post:
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: Project registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/projects/{id}:
+    get:
+      operationId: getProject
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Project details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+    delete:
+      operationId: deleteProject
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "204":
+          description: Project deleted
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/projects/{id}/status:
+    get:
+      operationId: getProjectStatus
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Git and stack status for project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectStatus"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/agents:
+    get:
+      operationId: listAgents
+      responses:
+        "200":
+          description: List of registered agents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+
+  /api/v1/agents/detect:
+    post:
+      operationId: detectAgents
+      responses:
+        "200":
+          description: Detected agent adapters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+
+  /api/v1/agents/{id}/health:
+    post:
+      operationId: checkAgentHealth
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Agent health result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentHealthResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/capabilities:
+    get:
+      operationId: listCapabilities
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Discovered capabilities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Capability"
+
+  /api/v1/capabilities/{id}/trust:
+    post:
+      operationId: trustCapability
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrustCapabilityRequest"
+      responses:
+        "200":
+          description: Updated capability trust status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capability"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/capabilities/{id}/bindings:
+    get:
+      operationId: listCapabilityBindings
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Bindings for capability
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CapabilityBinding"
+    post:
+      operationId: createCapabilityBinding
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCapabilityBindingRequest"
+      responses:
+        "201":
+          description: Capability bound to target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityBinding"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/discovery/scan:
+    post:
+      operationId: triggerDiscoveryScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscoveryScanRequest"
+      responses:
+        "200":
+          description: Discovery scan summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoveryScanResponse"
+
+  /api/v1/workflows:
+    get:
+      operationId: listWorkflows
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of workflows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Workflow"
+    post:
+      operationId: createWorkflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkflowRequest"
+      responses:
+        "201":
+          description: Workflow created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/workflows/{id}:
+    get:
+      operationId: getWorkflow
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Workflow details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/workflows/{id}/validate:
+    post:
+      operationId: validateWorkflow
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowValidationResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/workflows/{id}/run:
+    post:
+      operationId: runWorkflow
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunWorkflowRequest"
+      responses:
+        "202":
+          description: Execution started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/executions:
+    get:
+      operationId: listExecutions
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of executions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Execution"
+
+  /api/v1/executions/{id}:
+    get:
+      operationId: getExecution
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Execution details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/executions/{id}/cancel:
+    post:
+      operationId: cancelExecution
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Execution cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/tasks:
+    get:
+      operationId: listTasks
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+        - name: execution_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+    post:
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+      responses:
+        "201":
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/tasks/{id}:
+    get:
+      operationId: getTask
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Task details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/tasks/{id}/plan:
+    post:
+      operationId: planTask
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanTaskRequest"
+      responses:
+        "202":
+          description: Plan draft created pending approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/runs:
+    get:
+      operationId: listRuns
+      parameters:
+        - name: task_id
+          in: query
+          schema:
+            type: string
+        - name: execution_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+
+  /api/v1/runs/{id}:
+    get:
+      operationId: getRun
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Run details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Run cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/runs/{id}/diff:
+    get:
+      operationId: getRunDiff
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Captured diff report for run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiffReport"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/runs/{id}/report:
+    get:
+      operationId: getRunReport
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Verification report for run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationReport"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/runs/{id}/verify:
+    post:
+      operationId: verifyRun
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "200":
+          description: Newly executed verification report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationReport"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/policies:
+    get:
+      operationId: listPolicies
+      responses:
+        "200":
+          description: Configured governance policies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Policy"
+    put:
+      operationId: upsertPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertPolicyRequest"
+      responses:
+        "200":
+          description: Policy saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Policy"
+
+  /api/v1/runs/{id}/integrate:
+    post:
+      operationId: integrateRun
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntegrateRunRequest"
+      responses:
+        "200":
+          description: Integration result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationResult"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/approvals:
+    get:
+      operationId: listApprovals
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of approvals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Approval"
+
+  /api/v1/approvals/{id}/decide:
+    post:
+      operationId: decideApproval
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideApprovalRequest"
+      responses:
+        "200":
+          description: Approval decision persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/audit:
+    get:
+      operationId: listAuditLogs
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: Audit log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditLog"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    IDParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    ErrorResponse:
+      description: Error payload
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        correlation_id:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string
+
+    HealthResponse:
+      type: object
+      required: [status, version, db_ok]
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        db_ok:
+          type: boolean
+        uptime_seconds:
+          type: integer
+
+    Project:
+      type: object
+      required: [id, name, repo_path, default_branch, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        repo_path: { type: string }
+        default_branch: { type: string }
+        detected_stack:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateProjectRequest:
+      type: object
+      required: [name, repo_path]
+      properties:
+        name: { type: string }
+        repo_path: { type: string }
+        default_branch: { type: string }
+
+    Agent:
+      type: object
+      required: [id, name, adapter_type, available, healthy, network_required]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        adapter_type: { type: string }
+        binary_path: { type: string }
+        version: { type: string }
+        available: { type: boolean }
+        healthy: { type: boolean }
+        health_detail: { type: string }
+        network_required: { type: boolean }
+        capabilities:
+          type: array
+          items: { type: string }
+
+    AgentHealthResponse:
+      type: object
+      required: [id, healthy, detail]
+      properties:
+        id: { type: string }
+        healthy: { type: boolean }
+        detail: { type: string }
+
+    Capability:
+      type: object
+      required: [id, name, category, scope, ecosystem, source_path, content_sha256, trust_status]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        category: { type: string }
+        scope: { type: string }
+        ecosystem: { type: string }
+        source_path: { type: string }
+        content_sha256: { type: string }
+        trust_status: { type: string }
+        previous_sha256: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+
+    TrustCapabilityRequest:
+      type: object
+      required: [trust_status]
+      properties:
+        trust_status:
+          type: string
+          enum: [trusted, blocked, quarantined]
+        actor: { type: string }
+        approval_id: { type: string }
+        note: { type: string }
+
+    CapabilityBinding:
+      type: object
+      required: [id, capability_id, target_type, target_id, enabled]
+      properties:
+        id: { type: string }
+        capability_id: { type: string }
+        target_type: { type: string }
+        target_id: { type: string }
+        enabled: { type: boolean }
+
+    CreateCapabilityBindingRequest:
+      type: object
+      required: [target_type, target_id]
+      properties:
+        target_type: { type: string }
+        target_id: { type: string }
+        enabled: { type: boolean }
+
+    ProjectStatus:
+      type: object
+      required: [project_id, branch, head_commit, is_dirty, dirty_files, detected_stack]
+      properties:
+        project_id: { type: string }
+        branch: { type: string }
+        head_commit: { type: string }
+        is_dirty: { type: boolean }
+        dirty_files:
+          type: array
+          items: { type: string }
+        detected_stack:
+          type: array
+          items: { type: string }
+        config_draft_yaml: { type: string }
+
+    VerificationCheck:
+      type: object
+      required: [level, name, command, exit_code, passed, duration_ms]
+      properties:
+        level: { type: string }
+        name: { type: string }
+        command: { type: string }
+        exit_code: { type: integer }
+        passed: { type: boolean }
+        duration_ms: { type: integer }
+        log_summary: { type: string }
+
+    VerificationReport:
+      type: object
+      required: [id, project_id, run_id, task_id, status, checks, summary]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        run_id: { type: string }
+        task_id: { type: string }
+        status: { type: string }
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerificationCheck"
+        summary: { type: string }
+        artifact_sha: { type: string }
+        created_at: { type: string, format: date-time }
+
+    Policy:
+      type: object
+      required: [id, scope, name, autonomy_mode, rules_json]
+      properties:
+        id: { type: string }
+        scope: { type: string }
+        target_id: { type: string }
+        name: { type: string }
+        autonomy_mode: { type: string }
+        rules_json: { type: string }
+
+    UpsertPolicyRequest:
+      type: object
+      required: [scope, name, autonomy_mode]
+      properties:
+        id: { type: string }
+        scope: { type: string }
+        target_id: { type: string }
+        name: { type: string }
+        autonomy_mode:
+          type: string
+          enum: [manual, supervised, auto_limited]
+        rules_json: { type: string }
+
+    DiscoveryScanRequest:
+      type: object
+      required: [project_id]
+      properties:
+        project_id: { type: string }
+
+    DiscoveryScanResponse:
+      type: object
+      required: [project_id, discovered, quarantined]
+      properties:
+        project_id: { type: string }
+        discovered: { type: integer }
+        quarantined: { type: integer }
+
+    Workflow:
+      type: object
+      required: [id, project_id, name, schema_version, definition_yaml, version, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        schema_version: { type: string }
+        definition_yaml: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateWorkflowRequest:
+      type: object
+      required: [project_id, name, definition_yaml]
+      properties:
+        project_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        definition_yaml: { type: string }
+
+    WorkflowValidationResponse:
+      type: object
+      required: [valid]
+      properties:
+        valid: { type: boolean }
+        order:
+          type: array
+          items: { type: string }
+        error: { type: string }
+
+    RunWorkflowRequest:
+      type: object
+      properties:
+        variables:
+          type: object
+          additionalProperties: { type: string }
+
+    Execution:
+      type: object
+      required: [id, project_id, name, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        workflow_id: { type: string }
+        name: { type: string }
+        status: { type: string }
+        error_msg: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Task:
+      type: object
+      required: [id, project_id, execution_id, key, title, status, priority, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        execution_id: { type: string }
+        key: { type: string }
+        title: { type: string }
+        description: { type: string }
+        prompt: { type: string }
+        status: { type: string }
+        priority: { type: integer }
+        assigned_agent_id: { type: string }
+        max_retries: { type: integer }
+        retry_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateTaskRequest:
+      type: object
+      required: [project_id, title]
+      properties:
+        project_id: { type: string }
+        execution_id: { type: string }
+        key: { type: string }
+        title: { type: string }
+        description: { type: string }
+        prompt: { type: string }
+        assigned_agent_id: { type: string }
+        priority: { type: integer }
+        max_retries: { type: integer }
+        timeout_seconds: { type: integer }
+
+    PlanTaskRequest:
+      type: object
+      properties:
+        agent_id: { type: string }
+        goal: { type: string }
+
+    Run:
+      type: object
+      required: [id, project_id, execution_id, task_id, agent_id, attempt, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        execution_id: { type: string }
+        task_id: { type: string }
+        agent_id: { type: string }
+        workspace_id: { type: string }
+        attempt: { type: integer }
+        status: { type: string }
+        agent_summary: { type: string }
+        error_msg: { type: string }
+        total_tokens: { type: integer }
+        estimated_cost_usd: { type: number }
+        diff_artifact_sha: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DiffFileStat:
+      type: object
+      required: [path, status, additions, deletions]
+      properties:
+        path: { type: string }
+        status: { type: string }
+        additions: { type: integer }
+        deletions: { type: integer }
+
+    DiffReport:
+      type: object
+      required: [worktree_path, branch_name, base_commit, files, patch]
+      properties:
+        worktree_path: { type: string }
+        branch_name: { type: string }
+        base_commit: { type: string }
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiffFileStat"
+        patch: { type: string }
+        artifact_sha: { type: string }
+
+    IntegrateRunRequest:
+      type: object
+      required: [approval_id, mode]
+      properties:
+        approval_id: { type: string }
+        mode:
+          type: string
+          enum: [merge, cherry_pick, patch, pr_branch]
+        target_branch: { type: string }
+        commit_msg: { type: string }
+
+    IntegrationResult:
+      type: object
+      required: [mode, branch_name, target_ref, detail]
+      properties:
+        mode: { type: string }
+        branch_name: { type: string }
+        target_ref: { type: string }
+        commit_sha: { type: string }
+        detail: { type: string }
+
+    Approval:
+      type: object
+      required: [id, project_id, gate_type, status, risk_level, reason, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        execution_id: { type: string }
+        task_id: { type: string }
+        run_id: { type: string }
+        gate_type: { type: string }
+        status: { type: string }
+        risk_level: { type: string }
+        reason: { type: string }
+        payload:
+          type: object
+          additionalProperties: { type: string }
+        decision_by: { type: string }
+        decision_note: { type: string }
+        chosen_option: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DecideApprovalRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approved, rejected]
+        actor: { type: string }
+        note: { type: string }
+        chosen_option: { type: string }
+
+    AuditLog:
+      type: object
+      required: [id, actor, resource, action, policy_decision, result, created_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        actor: { type: string }
+        resource: { type: string }
+        action: { type: string }
+        policy_decision: { type: string }
+        approval_id: { type: string }
+        result: { type: string }
+        detail: { type: string }
+        correlation_id: { type: string }
+        created_at: { type: string, format: date-time }

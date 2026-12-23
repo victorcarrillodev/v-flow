@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DomainEvent } from "./index.js";
+import { EventStreamClient } from "./ws.js";
+
+class FakeWebSocket {
+	static instances: FakeWebSocket[] = [];
+	onopen: (() => void) | null = null;
+	onmessage: ((ev: MessageEvent<unknown>) => void) | null = null;
+	onclose: (() => void) | null = null;
+	onerror: (() => void) | null = null;
+	readonly url: string;
+	closed = false;
+
+	constructor(url: string) {
+		this.url = url;
+		FakeWebSocket.instances.push(this);
+	}
+	close(): void {
+		this.closed = true;
+		this.onclose?.();
+	}
+}
+
+describe("EventStreamClient", () => {
+	const originalWS = globalThis.WebSocket;
+
+	afterEach(() => {
+		FakeWebSocket.instances = [];
+		globalThis.WebSocket = originalWS;
+		vi.useRealTimers();
+	});
+
+	it("tracks after_seq, deduplicates events, and reconnects on close", () => {
+		vi.useFakeTimers();
+		globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+
+		const received: DomainEvent[] = [];
+		const states: string[] = [];
+		const client = new EventStreamClient({
+			urlForAfterSeq: (seq) => `ws://127.0.0.1:47890/api/v1/events/ws?after_seq=${seq}`,
+			onEvent: (evt) => received.push(evt),
+			onStateChange: (s) => states.push(s),
+		});
+
+		client.start();
+		const ws1 = FakeWebSocket.instances[0];
+		expect(ws1?.url).toContain("after_seq=0");
+		ws1?.onopen?.();
+
+		ws1?.onmessage?.({
+			data: JSON.stringify({ seq: 1, id: "e1", timestamp: "", actor: "sys", type: "a" }),
+		} as MessageEvent<unknown>);
+		// Duplicate seq should be ignored.
+		ws1?.onmessage?.({
+			data: JSON.stringify({ seq: 1, id: "e1-dup", timestamp: "", actor: "sys", type: "a" }),
+		} as MessageEvent<unknown>);
+		ws1?.onmessage?.({
+			data: JSON.stringify({ seq: 3, id: "e3", timestamp: "", actor: "sys", type: "b" }),
+		} as MessageEvent<unknown>);
+
+		expect(received).toHaveLength(2);
+		expect(client.getLastSeq()).toBe(3);
+
+		// Unexpected close triggers reconnect with after_seq=3.
+		ws1?.onclose?.();
+		vi.advanceTimersByTime(600);
+		const ws2 = FakeWebSocket.instances[1];
+		expect(ws2?.url).toContain("after_seq=3");
+		expect(states).toContain("open");
+		client.stop();
+	});
+});

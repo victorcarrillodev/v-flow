@@ -1,0 +1,47 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://v-flow.local/schemas/project-config.v1.schema.json",
+	"title": "V-Flow Project Config v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["schema_version"],
+	"properties": {
+		"schema_version": { "type": "string", "const": "1.0" },
+		"stack": {
+			"type": "array",
+			"items": { "type": "string" }
+		},
+		"max_concurrency": { "type": "integer", "minimum": 1 },
+		"verification": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"commands": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": ["level", "name", "command"],
+						"additionalProperties": false,
+						"properties": {
+							"level": {
+								"type": "string",
+								"enum": [
+									"static",
+									"build",
+									"unit",
+									"integration",
+									"security",
+									"acceptance",
+									"diff_review"
+								]
+							},
+							"name": { "type": "string", "minLength": 1 },
+							"command": { "type": "string", "minLength": 1 },
+							"required": { "type": "boolean" }
+						}
+					}
+				}
+			}
+		}
+	}
+}

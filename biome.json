@@ -1,0 +1,46 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"ignoreUnknown": true,
+		"includes": [
+			"packages/**/*.ts",
+			"packages/**/*.tsx",
+			"packages/**/*.json",
+			"apps/**/*.ts",
+			"apps/**/*.tsx",
+			"apps/**/*.json",
+			"package.json",
+			"tsconfig.json",
+			"tsconfig.base.json",
+			"biome.json",
+			"!!**/node_modules",
+			"!!**/dist",
+			"!!**/target",
+			"!!**/*.gen.ts"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 100
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"suspicious": {
+				"noExplicitAny": "error"
+			}
+		}
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "double"
+		}
+	}
+}

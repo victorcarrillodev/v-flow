@@ -1,0 +1,71 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://v-flow.local/schemas/workflow.v1.schema.json",
+	"title": "V-Flow Workflow Definition v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["schema_version", "name", "nodes", "edges"],
+	"properties": {
+		"schema_version": { "type": "string", "const": "1.0" },
+		"name": { "type": "string", "minLength": 1 },
+		"description": { "type": "string" },
+		"nodes": {
+			"type": "array",
+			"minItems": 1,
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["id", "type"],
+				"properties": {
+					"id": { "type": "string", "minLength": 1 },
+					"type": {
+						"type": "string",
+						"enum": [
+							"trigger",
+							"agent",
+							"task",
+							"condition",
+							"parallel_merge",
+							"capability_resolver",
+							"approval",
+							"verification",
+							"git_operation",
+							"end"
+						]
+					},
+					"label": { "type": "string" },
+					"config": {
+						"type": "object",
+						"additionalProperties": { "type": "string" }
+					}
+				}
+			}
+		},
+		"edges": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["source", "target"],
+				"properties": {
+					"id": { "type": "string" },
+					"source": { "type": "string", "minLength": 1 },
+					"target": { "type": "string", "minLength": 1 },
+					"condition": { "type": "string" }
+				}
+			}
+		},
+		"layout": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "object",
+				"required": ["x", "y"],
+				"additionalProperties": false,
+				"properties": {
+					"x": { "type": "number" },
+					"y": { "type": "number" }
+				}
+			}
+		}
+	}
+}

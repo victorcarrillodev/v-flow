@@ -1,0 +1,45 @@
+:root,
+[data-theme="dark"] {
+	--vf-bg: #0b0d10;
+	--vf-surface: #11151b;
+	--vf-surface-elevated: #181d25;
+	--vf-border: #262d38;
+	--vf-text: #e5e9f0;
+	--vf-text-muted: #8b95a5;
+	--vf-running: #38bdf8;
+	--vf-verifying: #a78bfa;
+	--vf-approval: #f59e0b;
+	--vf-succeeded: #10b981;
+	--vf-failed: #ef4444;
+	--vf-interrupted: #fb923c;
+	--vf-accent: #38bdf8;
+}
+
+[data-theme="light"] {
+	--vf-bg: #f6f8fa;
+	--vf-surface: #ffffff;
+	--vf-surface-elevated: #eef2f6;
+	--vf-border: #d0d7de;
+	--vf-text: #0f172a;
+	--vf-text-muted: #475569;
+	--vf-running: #0284c7;
+	--vf-verifying: #7c3aed;
+	--vf-approval: #b45309;
+	--vf-succeeded: #047857;
+	--vf-failed: #b91c1c;
+	--vf-interrupted: #c2410c;
+	--vf-accent: #0284c7;
+}
+
+html,
+body {
+	margin: 0;
+	background: var(--vf-bg);
+	color: var(--vf-text);
+	font-family: "Inter", "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+
+.vf-mono {
+	font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+}

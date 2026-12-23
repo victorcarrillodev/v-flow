@@ -1,0 +1,24 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://v-flow.local/schemas/event.v1.schema.json",
+	"title": "V-Flow Domain Event v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["seq", "id", "timestamp", "actor", "type"],
+	"properties": {
+		"seq": { "type": "integer", "minimum": 1 },
+		"id": { "type": "string", "minLength": 1 },
+		"timestamp": { "type": "string", "format": "date-time" },
+		"project_id": { "type": "string" },
+		"execution_id": { "type": "string" },
+		"task_id": { "type": "string" },
+		"run_id": { "type": "string" },
+		"actor": { "type": "string", "minLength": 1 },
+		"type": { "type": "string", "minLength": 1 },
+		"correlation_id": { "type": "string" },
+		"payload": {
+			"type": "object",
+			"additionalProperties": { "type": "string" }
+		}
+	}
+}

@@ -1,0 +1,25 @@
+{
+  "vflow-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../scripts/hooks/pre-tool-guard.py --agent antigravity",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "vflow-task-verifier": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/hooks/agent-stop-hook.py --agent antigravity",
+        "timeout": 180
+      }
+    ]
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "version": "1.0",
+  "standard": "agentskills.io",
+  "installedAt": "2026-12-23T20:00:30Z",
+  "totalSkills": 57,
+  "packs": [
+    {
+      "pack": "ponytail",
+      "repository": "https://github.com/DietrichGebert/ponytail",
+      "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "count": 7,
+      "skills": [
+        {
+          "dir": "ponytail",
+          "name": "ponytail"
+        },
+        {
+          "dir": "ponytail-audit",
+          "name": "ponytail-audit"
+        },
+        {
+          "dir": "ponytail-debt",
+          "name": "ponytail-debt"
+        },
+        {
+          "dir": "ponytail-gain",
+          "name": "ponytail-gain"
+        },
+        {
+          "dir": "ponytail-help",
+          "name": "ponytail-help"
+        },
+        {
+          "dir": "ponytail-review",
+          "name": "ponytail-review"
+        },
+        {
+          "dir": "ponytail-task-to-pr",
+          "name": "ponytail-task-to-pr"
+        }
+      ]
+    },
+    {
+      "pack": "superpowers",
+      "repository": "https://github.com/obra/superpowers",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "count": 15,
+      "skills": [
+        {
+          "dir": "brainstorming",
+          "name": "brainstorming"
+        },
+        {
+          "dir": "diagnosing-superpowers",
+          "name": "diagnosing-superpowers"
+        },
+        {
+          "dir": "dispatching-parallel-agents",
+          "name": "dispatching-parallel-agents"
+        },
+        {
+          "dir": "executing-plans",
+          "name": "executing-plans"
+        },
+        {
+          "dir": "finishing-a-development-branch",
+          "name": "finishing-a-development-branch"
+        },
+        {
+          "dir": "receiving-code-review",
+          "name": "receiving-code-review"
+        },
+        {
+          "dir": "requesting-code-review",
+          "name": "requesting-code-review"
+        },
+        {
+          "dir": "subagent-driven-development",
+          "name": "subagent-driven-development"
+        },
+        {
+          "dir": "systematic-debugging",
+          "name": "systematic-debugging"
+        },
+        {
+          "dir": "test-driven-development",
+          "name": "test-driven-development"
+        },
+        {
+          "dir": "using-git-worktrees",
+          "name": "using-git-worktrees"
+        },
+        {
+          "dir": "using-superpowers",
+          "name": "using-superpowers"
+        },
+        {
+          "dir": "verification-before-completion",
+          "name": "verification-before-completion"
+        },
+        {
+          "dir": "writing-plans",
+          "name": "writing-plans"
+        },
+        {
+          "dir": "writing-skills",
+          "name": "writing-skills"
+        }
+      ]
+    },
+    {
+      "pack": "mattpocock-skills",
+      "repository": "https://github.com/mattpocock/skills",
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "count": 27,
+      "skills": [
+        {
+          "dir": "ask-matt",
+          "name": "ask-matt"
+        },
+        {
+          "dir": "code-review",
+          "name": "code-review"
+        },
+        {
+          "dir": "codebase-design",
+          "name": "codebase-design"
+        },
+        {
+          "dir": "diagnosing-bugs",
+          "name": "diagnosing-bugs"
+        },
+        {
+          "dir": "domain-modeling",
+          "name": "domain-modeling"
+        },
+        {
+          "dir": "grill-me",
+          "name": "grill-me"
+        },
+        {
+          "dir": "grill-with-docs",
+          "name": "grill-with-docs"
+        },
+        {
+          "dir": "grilling",
+          "name": "grilling"
+        },
+        {
+          "dir": "handoff",
+          "name": "handoff"
+        },
+        {
+          "dir": "implement",
+          "name": "implement"
+        },
+        {
+          "dir": "implement-spec",
+          "name": "implement-spec"
+        },
+        {
+          "dir": "improve-codebase-architecture",
+          "name": "improve-codebase-architecture"
+        },
+        {
+          "dir": "pr",
+          "name": "pr"
+        },
+        {
+          "dir": "prototype",
+          "name": "prototype"
+        },
+        {
+          "dir": "research",
+          "name": "research"
+        },
+        {
+          "dir": "retro",
+          "name": "retro"
+        },
+        {
+          "dir": "setup-matt-pocock-skills",
+          "name": "setup-matt-pocock-skills"
+        },
+        {
+          "dir": "tdd",
+          "name": "tdd"
+        },
+        {
+          "dir": "teach",
+          "name": "teach"
+        },
+        {
+          "dir": "to-questionnaire",
+          "name": "to-questionnaire"
+        },
+        {
+          "dir": "to-spec",
+          "name": "to-spec"
+        },
+        {
+          "dir": "to-tickets",
+          "name": "to-tickets"
+        },
+        {
+          "dir": "triage",
+          "name": "triage"
+        },
+        {
+          "dir": "wait-what",
+          "name": "wait-what"
+        },
+        {
+          "dir": "wayfinder",
+          "name": "wayfinder"
+        },
+        {
+          "dir": "wizard",
+          "name": "wizard"
+        },
+        {
+          "dir": "writing-for-agents",
+          "name": "writing-for-agents"
+        }
+      ]
+    },
+    {
+      "pack": "anthropic-frontend-design",
+      "repository": "https://github.com/anthropics/skills",
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "count": 1,
+      "skills": [
+        {
+          "dir": "frontend-design",
+          "name": "frontend-design"
+        }
+      ]
+    },
+    {
+      "pack": "ui-ux-pro-max",
+      "repository": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "96cb393334889490f551333ebbc0257852df712e",
+      "count": 7,
+      "skills": [
+        {
+          "dir": "banner-design",
+          "name": "banner-design"
+        },
+        {
+          "dir": "brand",
+          "name": "brand"
+        },
+        {
+          "dir": "design",
+          "name": "design"
+        },
+        {
+          "dir": "design-system",
+          "name": "design-system"
+        },
+        {
+          "dir": "slides",
+          "name": "slides"
+        },
+        {
+          "dir": "ui-styling",
+          "name": "ui-styling"
+        },
+        {
+          "dir": "ui-ux-pro-max",
+          "name": "ui-ux-pro-max"
+        }
+      ]
+    }
+  ]
+}

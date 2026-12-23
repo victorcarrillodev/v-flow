@@ -1,0 +1,25 @@
+# Generated from .agents/mcp/servers.canonical.json via scripts/agents/sync-configs.py
+# Do not store plaintext secrets here; use environment variable names.
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp"]
+enabled = true
+
+[mcp_servers.exa]
+url = "https://mcp.exa.ai/mcp"
+enabled = true
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp"]
+enabled = true
+
+[mcp_servers.engram]
+command = "engram"
+args = ["mcp", "--tools=agent"]
+enabled = true
+
+[mcp_servers.mobbin]
+url = "https://api.mobbin.com/mcp"
+enabled = true

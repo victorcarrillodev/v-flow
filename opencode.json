@@ -1,0 +1,52 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "context7": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@upstash/context7-mcp"
+        ],
+        "disabled": false
+      },
+      "exa": {
+        "type": "remote",
+        "url": "https://mcp.exa.ai/mcp",
+        "disabled": false
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp"
+        ],
+        "disabled": false
+      },
+      "engram": {
+        "type": "local",
+        "command": [
+          "engram",
+          "mcp",
+          "--tools=agent"
+        ],
+        "disabled": false
+      },
+      "mobbin": {
+        "type": "remote",
+        "url": "https://api.mobbin.com/mcp",
+        "disabled": false
+      }
+    }
+  },
+  "skills": {
+    "paths": [
+      ".agents/skills"
+    ]
+  },
+  "plugins": [
+    "./.opencode/plugins/vflow-verify-hook.ts"
+  ]
+}

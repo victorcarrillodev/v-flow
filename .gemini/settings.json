@@ -1,0 +1,46 @@
+{
+  "mcpServers": {
+    "context7": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp"
+      ]
+    },
+    "exa": {
+      "httpUrl": "https://mcp.exa.ai/mcp"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp"
+      ]
+    },
+    "engram": {
+      "command": "engram",
+      "args": [
+        "mcp",
+        "--tools=agent"
+      ]
+    },
+    "mobbin": {
+      "httpUrl": "https://api.mobbin.com/mcp"
+    }
+  },
+  "hooks": {
+    "AfterAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "vflow-task-verifier",
+            "type": "command",
+            "command": "python3 scripts/hooks/agent-stop-hook.py --agent gemini",
+            "timeout": 120000
+          }
+        ]
+      }
+    ]
+  }
+}

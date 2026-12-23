@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "servers": {
+    "context7": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"],
+      "networkRequired": true,
+      "purpose": "Authoritative, up-to-date library and framework documentation"
+    },
+    "exa": {
+      "transport": "http",
+      "url": "https://mcp.exa.ai/mcp",
+      "networkRequired": true,
+      "purpose": "Semantic web search, code context research, and ecosystem advisories"
+    },
+    "playwright": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp"],
+      "networkRequired": false,
+      "purpose": "Real browser E2E verification, DOM/console inspection, visual checks"
+    },
+    "engram": {
+      "transport": "stdio",
+      "command": "engram",
+      "args": ["mcp", "--tools=agent"],
+      "networkRequired": false,
+      "purpose": "Local-first cross-session persistent memory (SQLite + FTS5)"
+    },
+    "mobbin": {
+      "transport": "http",
+      "url": "https://api.mobbin.com/mcp",
+      "auth": "oauth",
+      "networkRequired": true,
+      "purpose": "Real-world UI/UX reference screens, flows, and interaction patterns"
+    }
+  }
+}

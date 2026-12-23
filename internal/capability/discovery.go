@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
@@ -63,13 +65,20 @@ var defaultScanRules = []scanRule{
 }
 
 // Discover scans a project repository across all 5 ecosystems and 7 categories.
-// Every discovered resource receives a deterministic ID and SHA-256 content digest.
+// Symlinks resolving outside repoPath are strictly rejected (Constitution P5).
 func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 	cleanRepo := filepath.Clean(repoPath)
+	resolvedRoot, err := filepath.EvalSymlinks(cleanRepo)
+	if err != nil {
+		resolvedRoot = cleanRepo
+	}
 	var discovered []domain.Capability
 
 	for _, rule := range defaultScanRules {
 		full := filepath.Join(cleanRepo, filepath.FromSlash(rule.relPath))
+		if !isWithinRoot(resolvedRoot, full) {
+			continue
+		}
 		info, err := os.Stat(full)
 		if err != nil {
 			continue
@@ -83,11 +92,15 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 				if !entry.IsDir() {
 					continue
 				}
-				skillPath := filepath.Join(full, entry.Name(), "SKILL.md")
+				skillDir := filepath.Join(full, entry.Name())
+				skillPath := filepath.Join(skillDir, "SKILL.md")
+				if !isWithinRoot(resolvedRoot, skillDir) || !isWithinRoot(resolvedRoot, skillPath) {
+					continue
+				}
 				if _, sErr := os.Stat(skillPath); sErr != nil {
 					continue
 				}
-				capItem, buildErr := buildCapability(projectID, cleanRepo, skillPath, entry.Name(), rule)
+				capItem, buildErr := buildSkillCapability(projectID, cleanRepo, resolvedRoot, skillDir, skillPath, entry.Name(), rule)
 				if buildErr == nil {
 					discovered = append(discovered, capItem)
 				}
@@ -104,14 +117,17 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 					continue
 				}
 				itemPath := filepath.Join(full, entry.Name())
-				capItem, buildErr := buildCapability(projectID, cleanRepo, itemPath, entry.Name(), rule)
+				if !isWithinRoot(resolvedRoot, itemPath) {
+					continue
+				}
+				capItem, buildErr := buildCapability(projectID, cleanRepo, resolvedRoot, itemPath, entry.Name(), rule)
 				if buildErr == nil {
 					discovered = append(discovered, capItem)
 				}
 			}
 			continue
 		}
-		capItem, buildErr := buildCapability(projectID, cleanRepo, full, filepath.Base(rule.relPath), rule)
+		capItem, buildErr := buildCapability(projectID, cleanRepo, resolvedRoot, full, filepath.Base(rule.relPath), rule)
 		if buildErr == nil {
 			discovered = append(discovered, capItem)
 		}
@@ -120,8 +136,77 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 	return discovered, nil
 }
 
-func buildCapability(projectID, repoRoot, fullPath, name string, rule scanRule) (domain.Capability, error) {
-	data, err := os.ReadFile(fullPath) //nolint:gosec // Discovery reads project files explicitly being scanned.
+func isWithinRoot(resolvedRoot, target string) bool {
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return false
+	}
+	root := filepath.Clean(resolvedRoot)
+	return resolved == root || strings.HasPrefix(resolved, root+string(os.PathSeparator))
+}
+
+func buildSkillCapability(projectID, repoRoot, resolvedRoot, skillDir, skillMD, name string, rule scanRule) (domain.Capability, error) {
+	var files []string
+	var totalBytes int64
+	err := filepath.WalkDir(skillDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		if !isWithinRoot(resolvedRoot, path) {
+			return fmt.Errorf("symlink escapes repository root: %s", path)
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		return domain.Capability{}, err
+	}
+	sort.Strings(files)
+
+	hasher := sha256.New()
+	for _, f := range files {
+		relToSkill, _ := filepath.Rel(skillDir, f)
+		data, readErr := os.ReadFile(f) //nolint:gosec // Strictly bounded inside resolvedRoot above.
+		if readErr != nil {
+			return domain.Capability{}, readErr
+		}
+		totalBytes += int64(len(data))
+		hasher.Write([]byte(filepath.ToSlash(relToSkill)))
+		hasher.Write([]byte{0})
+		hasher.Write(data)
+		hasher.Write([]byte{0})
+	}
+
+	rel, err := filepath.Rel(repoRoot, skillMD)
+	if err != nil {
+		rel = skillMD
+	}
+	relSlash := filepath.ToSlash(rel)
+	idSeed := fmt.Sprintf("%s:%s:%s:%s", projectID, rule.ecosystem, rule.category, relSlash)
+	idHash := sha256.Sum256([]byte(idSeed))
+	return domain.Capability{
+		ID:            "cap-" + hex.EncodeToString(idHash[:8]),
+		ProjectID:     projectID,
+		Name:          name,
+		Category:      rule.category,
+		Scope:         rule.scope,
+		Ecosystem:     rule.ecosystem,
+		SourcePath:    relSlash,
+		ContentSHA256: hex.EncodeToString(hasher.Sum(nil)),
+		TrustStatus:   domain.TrustQuarantined,
+		Metadata: map[string]string{
+			"size_bytes": fmt.Sprintf("%d", totalBytes),
+			"file_count": fmt.Sprintf("%d", len(files)),
+			"format":     "agent-skill-md",
+		},
+	}, nil
+}
+
+func buildCapability(projectID, repoRoot, resolvedRoot, fullPath, name string, rule scanRule) (domain.Capability, error) {
+	if !isWithinRoot(resolvedRoot, fullPath) {
+		return domain.Capability{}, fmt.Errorf("path escapes repository root: %s", fullPath)
+	}
+	data, err := os.ReadFile(fullPath) //nolint:gosec // Strictly bounded inside resolvedRoot above.
 	if err != nil {
 		return domain.Capability{}, err
 	}
@@ -139,7 +224,7 @@ func buildCapability(projectID, repoRoot, fullPath, name string, rule scanRule) 
 	meta := map[string]string{
 		"size_bytes": fmt.Sprintf("%d", len(data)),
 	}
-	if strings.HasSuffix(name, "SKILL.md") {
+	if strings.HasSuffix(relSlash, "SKILL.md") {
 		meta["format"] = "agent-skill-md"
 	}
 

@@ -3,8 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 )
@@ -73,7 +75,7 @@ func LoadDaemonConfig(path string) (DaemonConfig, error) {
 	return cfg, nil
 }
 
-// ListenAddr returns the formatted host:port bind address.
+// ListenAddr returns the formatted host:port bind address (IPv6-safe).
 func (c DaemonConfig) ListenAddr() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 }

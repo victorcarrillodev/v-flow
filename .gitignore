@@ -29,6 +29,11 @@ apps/desktop/dist/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 
+# Playwright E2E artifacts
+playwright-report/
+test-results/
+test/e2e-ui/screenshots/
+
 # OS & editor artifacts
 .DS_Store
 Thumbs.db

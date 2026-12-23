@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -78,6 +79,27 @@ func NewModel(ctx context.Context, c *client.Client) Model {
 // Run starts the interactive Bubble Tea program.
 func Run(ctx context.Context, c *client.Client) error {
 	p := tea.NewProgram(NewModel(ctx, c), tea.WithAltScreen())
+	if c != nil {
+		wsCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			ch := make(chan domain.Event, 64)
+			go func() {
+				_ = c.StreamEvents(wsCtx, 0, ch)
+			}()
+			for {
+				select {
+				case <-wsCtx.Done():
+					return
+				case evt, ok := <-ch:
+					if !ok {
+						return
+					}
+					p.Send(eventMsg(evt))
+				}
+			}
+		}()
+	}
 	_, err := p.Run()
 	return err
 }
@@ -134,18 +156,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if m.filtering {
-		switch key {
-		case "esc", "enter":
+		switch msg.Type {
+		case tea.KeyEsc, tea.KeyEnter:
 			m.filtering = false
 			m.clampCursor()
-		case "backspace":
+		case tea.KeyBackspace:
 			if len(m.filter) > 0 {
-				m.filter = m.filter[:len(m.filter)-1]
+				_, size := utf8.DecodeLastRuneInString(m.filter)
+				m.filter = m.filter[:len(m.filter)-size]
 			}
-		default:
-			if len(key) == 1 {
-				m.filter += key
-			}
+		case tea.KeyRunes:
+			m.filter += string(msg.Runes)
+		case tea.KeySpace:
+			m.filter += " "
 		}
 		return m, nil
 	}
@@ -223,31 +246,103 @@ func (m Model) pendingApprovalCount() int {
 	return count
 }
 
+func (m Model) filteredProjects() []domain.Project {
+	out := make([]domain.Project, 0, len(m.projects))
+	for _, p := range m.projects {
+		if matchesFilter(m.filter, p.Name, p.RepoPath) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (m Model) filteredTasks() []domain.Task {
+	out := make([]domain.Task, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		if matchesFilter(m.filter, t.Title, t.Key, string(t.Status)) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (m Model) filteredApprovals() []domain.Approval {
+	out := make([]domain.Approval, 0, len(m.approvals))
+	for _, a := range m.approvals {
+		if matchesFilter(m.filter, a.Reason, string(a.GateType), string(a.Status)) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (m Model) filteredAgents() []domain.Agent {
+	out := make([]domain.Agent, 0, len(m.agents))
+	for _, a := range m.agents {
+		if matchesFilter(m.filter, a.ID, a.Name, a.Version) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (m Model) filteredCapabilities() []domain.Capability {
+	out := make([]domain.Capability, 0, len(m.capabilities))
+	for _, c := range m.capabilities {
+		if matchesFilter(m.filter, c.Name, c.Category, c.Ecosystem, string(c.TrustStatus)) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (m Model) filteredAuditLogs() []domain.AuditLog {
+	out := make([]domain.AuditLog, 0, len(m.auditLogs))
+	for _, l := range m.auditLogs {
+		if matchesFilter(m.filter, l.Actor, l.Resource, l.Action, l.Result) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 func (m Model) fetchSnapshotCmd() tea.Cmd {
 	if m.client == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		var s Snapshot
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/projects", nil, &s.Projects)
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/tasks", nil, &s.Tasks)
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/approvals", nil, &s.Approvals)
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/agents", nil, &s.Agents)
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/capabilities", nil, &s.Capabilities)
-		_ = m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/audit?limit=50", nil, &s.AuditLogs)
+		checks := []func() error{
+			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/projects", nil, &s.Projects) },
+			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/tasks", nil, &s.Tasks) },
+			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/approvals", nil, &s.Approvals) },
+			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/agents", nil, &s.Agents) },
+			func() error {
+				return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/capabilities", nil, &s.Capabilities)
+			},
+			func() error {
+				return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/audit?limit=50", nil, &s.AuditLogs)
+			},
+		}
+		for _, fn := range checks {
+			if err := fn(); err != nil && s.Err == nil {
+				s.Err = err
+			}
+		}
 		return snapshotMsg(s)
 	}
 }
 
 func (m Model) decideSelectedApprovalCmd(decision string) tea.Cmd {
-	if m.client == nil || m.tab != TabApprovals || len(m.approvals) == 0 {
+	filtered := m.filteredApprovals()
+	if m.client == nil || m.tab != TabApprovals || len(filtered) == 0 {
 		return nil
 	}
 	idx := m.cursor
-	if idx >= len(m.approvals) {
+	if idx >= len(filtered) {
 		return nil
 	}
-	id := m.approvals[idx].ID
+	id := filtered[idx].ID
 	msgKey := "approved_msg"
 	if decision == "rejected" {
 		msgKey = "rejected_msg"
@@ -263,14 +358,15 @@ func (m Model) decideSelectedApprovalCmd(decision string) tea.Cmd {
 }
 
 func (m Model) trustSelectedCapabilityCmd() tea.Cmd {
-	if m.client == nil || m.tab != TabCapabilities || len(m.capabilities) == 0 {
+	filtered := m.filteredCapabilities()
+	if m.client == nil || m.tab != TabCapabilities || len(filtered) == 0 {
 		return nil
 	}
 	idx := m.cursor
-	if idx >= len(m.capabilities) {
+	if idx >= len(filtered) {
 		return nil
 	}
-	id := m.capabilities[idx].ID
+	id := filtered[idx].ID
 	return func() tea.Msg {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/capabilities/"+url.PathEscape(id)+"/trust", map[string]string{
 			"trust_status": "trusted", "actor": "tui:local",
@@ -282,14 +378,15 @@ func (m Model) trustSelectedCapabilityCmd() tea.Cmd {
 }
 
 func (m Model) scanSelectedProjectCmd() tea.Cmd {
-	if m.client == nil || m.tab != TabProjects || len(m.projects) == 0 {
+	filtered := m.filteredProjects()
+	if m.client == nil || m.tab != TabProjects || len(filtered) == 0 {
 		return nil
 	}
 	idx := m.cursor
-	if idx >= len(m.projects) {
+	if idx >= len(filtered) {
 		return nil
 	}
-	id := m.projects[idx].ID
+	id := filtered[idx].ID
 	return func() tea.Msg {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/discovery/scan", map[string]string{"project_id": id}, nil); err != nil {
 			return statusMsg("Error: " + err.Error())

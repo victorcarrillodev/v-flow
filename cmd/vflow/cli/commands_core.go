@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -274,6 +275,9 @@ func newWorkflowCommand(opts *GlobalOpts) *cobra.Command {
 		Use:   "create",
 		Short: "Create a workflow from a YAML file",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(filePath) == "" {
+				return fmt.Errorf("--file is required")
+			}
 			raw, err := os.ReadFile(filepath.Clean(filePath)) //nolint:gosec // User-supplied workflow YAML path.
 			if err != nil {
 				return err
@@ -294,6 +298,7 @@ func newWorkflowCommand(opts *GlobalOpts) *cobra.Command {
 	create.Flags().StringVar(&projectID, "project", "", "Project ID")
 	create.Flags().StringVar(&name, "name", "", "Workflow name")
 	create.Flags().StringVar(&filePath, "file", "", "Path to workflow YAML file")
+	_ = create.MarkFlagRequired("file")
 
 	list := &cobra.Command{
 		Use:   "list",
@@ -328,22 +333,36 @@ func newWorkflowCommand(opts *GlobalOpts) *cobra.Command {
 		},
 	}
 
+	var vars []string
 	run := &cobra.Command{
 		Use:   "run [workflow-id]",
 		Short: "Execute a workflow on the daemon",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			variables := map[string]string{}
+			for _, raw := range vars {
+				k, v, ok := strings.Cut(raw, "=")
+				if !ok || strings.TrimSpace(k) == "" {
+					return fmt.Errorf("invalid --var %q: expected key=value", raw)
+				}
+				variables[strings.TrimSpace(k)] = v
+			}
 			c, err := opts.client()
 			if err != nil {
 				return err
 			}
+			body := map[string]any{}
+			if len(variables) > 0 {
+				body["variables"] = variables
+			}
 			var out map[string]any
-			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/workflows/"+url.PathEscape(args[0])+"/run", map[string]any{}, &out); err != nil {
+			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/workflows/"+url.PathEscape(args[0])+"/run", body, &out); err != nil {
 				return err
 			}
 			return printResult(cmd, opts.JSON, out, "")
 		},
 	}
+	run.Flags().StringArrayVar(&vars, "var", nil, "Workflow variable in key=value format")
 
 	cmd.AddCommand(create, list, validate, run)
 	return cmd

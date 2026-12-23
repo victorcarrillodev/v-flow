@@ -59,6 +59,17 @@ func (s *WorktreeProcessSandbox) Run(ctx context.Context, req SandboxRequest) (S
 	if cleanDir != s.allowedRoot && !strings.HasPrefix(cleanDir, prefix) {
 		return SandboxResult{}, fmt.Errorf("%w: sandbox workdir %q escapes root %q", domain.ErrValidation, req.WorkDir, s.allowedRoot)
 	}
+	// Resolve symlinks to prevent symlink-based escape outside allowedRoot.
+	resolvedRoot, rootErr := filepath.EvalSymlinks(s.allowedRoot)
+	if rootErr == nil {
+		if resolvedDir, dirErr := filepath.EvalSymlinks(cleanDir); dirErr == nil {
+			rPrefix := resolvedRoot + string(os.PathSeparator)
+			if resolvedDir != resolvedRoot && !strings.HasPrefix(resolvedDir, rPrefix) {
+				return SandboxResult{}, fmt.Errorf("%w: sandbox workdir symlink %q escapes root %q", domain.ErrValidation, req.WorkDir, s.allowedRoot)
+			}
+			cleanDir = resolvedDir
+		}
+	}
 	if err := os.MkdirAll(cleanDir, 0o700); err != nil {
 		return SandboxResult{}, fmt.Errorf("create sandbox workdir: %w", err)
 	}

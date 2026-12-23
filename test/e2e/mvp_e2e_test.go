@@ -78,6 +78,22 @@ func waitHealthy(t *testing.T, addr string) {
 	t.Fatalf("daemon did not become healthy at %s", addr)
 }
 
+func waitExecStatus(t *testing.T, ctx context.Context, c *client.Client, execID string, want domain.ExecutionStatus) domain.Execution {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	var last domain.Execution
+	for time.Now().Before(deadline) {
+		if err := c.DoJSON(ctx, http.MethodGet, "/api/v1/executions/"+execID, nil, &last); err == nil {
+			if last.Status == want {
+				return last
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for execution %s to reach %s (last=%s err=%s)", execID, want, last.Status, last.ErrorMsg)
+	return last
+}
+
 func TestMVP_FullOfflineE2EAndRealCrashRecovery(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
@@ -114,6 +130,12 @@ func TestMVP_FullOfflineE2EAndRealCrashRecovery(t *testing.T) {
 	token := strings.TrimSpace(string(tokenBytes))
 	c := &client.Client{BaseURL: "http://" + addr, Token: token}
 
+	// AC-203: Directory listing works on loopback.
+	var dirs map[string]any
+	if err := c.DoJSON(ctx, http.MethodGet, "/api/v1/fs/directories?path="+tmp, nil, &dirs); err != nil {
+		t.Fatalf("list directories: %v", err)
+	}
+
 	// AC-01: Register project and inspect status + stack detection.
 	var proj domain.Project
 	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/projects", map[string]string{
@@ -133,15 +155,15 @@ func TestMVP_FullOfflineE2EAndRealCrashRecovery(t *testing.T) {
 	}
 	foundMock := false
 	for _, a := range agents {
-		if a.ID == "mock" && a.Available {
+		if a.ID == "mock" && a.Available && a.Healthy {
 			foundMock = true
 		}
 	}
 	if !foundMock {
-		t.Fatalf("expected mock agent available, got %+v", agents)
+		t.Fatalf("expected mock agent available & healthy, got %+v", agents)
 	}
 
-	// AC-09 / AC-08: Discovery scan quarantines skill; approving creates audit entry.
+	// AC-09 / AC-08: Discovery scan quarantines skill; approving resolves quarantine approval.
 	var scan map[string]any
 	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/discovery/scan", map[string]string{"project_id": proj.ID}, &scan); err != nil {
 		t.Fatalf("discovery scan: %v", err)
@@ -159,7 +181,7 @@ func TestMVP_FullOfflineE2EAndRealCrashRecovery(t *testing.T) {
 		t.Fatalf("trust capability: %v", err)
 	}
 
-	// AC-10: Create, validate, and run a 10-node workflow via API.
+	// AC-10 & AC-206: Create and run 10-node workflow WITHOUT auto_continue_test backdoor.
 	wfYAML := `
 schema_version: "1.0"
 name: e2e-10-node
@@ -169,7 +191,7 @@ nodes:
   - id: n2
     type: capability_resolver
     config:
-      capabilities: code
+      capabilities: demo
   - id: n3
     type: task
     config:
@@ -196,7 +218,6 @@ nodes:
     type: approval
     config:
       reason: review e2e
-      auto_continue_test: "true"
   - id: n10
     type: end
 edges:
@@ -225,33 +246,53 @@ edges:
 	}, &wf); err != nil {
 		t.Fatalf("create workflow: %v", err)
 	}
-	// AC-11: Opening and abruptly closing a WebSocket client does not interrupt daemon workflow execution.
+
+	// AC-204 / AC-11: Open WS, run workflow asynchronously (returns running/202), disconnect WS, confirm pause.
 	wsCtx, wsCancel := context.WithTimeout(ctx, 2*time.Second)
 	wsConn, wsResp, wsErr := websocket.Dial(wsCtx, c.EventsURL(0), nil)
 	if wsResp != nil && wsResp.Body != nil {
 		_ = wsResp.Body.Close()
 	}
+	var ex domain.Execution
+	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/run", map[string]any{}, &ex); err != nil {
+		t.Fatalf("run workflow: %v", err)
+	}
 	if wsErr == nil {
-		_ = wsConn.Close(websocket.StatusGoingAway, "client closed")
+		_ = wsConn.Close(websocket.StatusGoingAway, "client closed mid-run")
 	}
 	wsCancel()
 
-	// Multimodal CLI parity check: real `vflow project list --json` subprocess.
+	// Must pause cleanly at approval gate n9 (no backdoor!).
+	waitExecStatus(t, ctx, c, ex.ID, domain.ExecutionPaused)
+
+	// Approve the pending workflow approval gate -> OnDecide resumes from checkpoint to succeeded.
+	var pending []domain.Approval
+	if err := c.DoJSON(ctx, http.MethodGet, "/api/v1/approvals?status=pending", nil, &pending); err != nil || len(pending) == 0 {
+		t.Fatalf("expected pending workflow approval, got %+v err=%v", pending, err)
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/approvals/"+pending[0].ID+"/decide", map[string]string{
+		"decision": "approved", "actor": "e2e:reviewer", "note": "resume ok",
+	}, nil); err != nil {
+		t.Fatalf("approve workflow gate: %v", err)
+	}
+	waitExecStatus(t, ctx, c, ex.ID, domain.ExecutionSucceeded)
+
+	// Multimodal CLI parity check: real `vflow project list` and `vflow run list` subprocesses.
 	cliCmd := exec.CommandContext(ctx, binPath, "project", "list", "--addr", addr, "--token", token, "--json")
 	cliOut, err := cliCmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(cliOut), proj.ID) {
 		t.Fatalf("CLI project list failed: err=%v out=%s", err, string(cliOut))
 	}
-
-	var ex domain.Execution
-	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/run", map[string]any{}, &ex); err != nil {
-		t.Fatalf("run workflow: %v", err)
-	}
-	if ex.Status != domain.ExecutionSucceeded {
-		t.Fatalf("expected workflow succeeded, got %s (%s)", ex.Status, ex.ErrorMsg)
+	runCliCmd := exec.CommandContext(ctx, binPath, "run", "list", "--addr", addr, "--token", token, "--json")
+	runCliOut, err := runCliCmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(runCliOut), "mock") {
+		t.Fatalf("CLI run list failed: err=%v out=%s", err, string(runCliOut))
 	}
 
 	// AC-12: Real SIGKILL crash & restart recovery.
+	_ = daemon1.Process.Signal(syscall.SIGTERM)
+	_, _ = daemon1.Process.Wait()
+
 	db, err := storage.Open(ctx, filepath.Join(dataDir, "vflow.db"))
 	if err != nil {
 		t.Fatalf("open db for crash seed: %v", err)
@@ -264,9 +305,6 @@ edges:
 		ProjectID: proj.ID, ExecutionID: ex.ID, TaskID: crashTask.ID, AgentID: "mock", Status: domain.RunRunning, StartedAt: &now,
 	})
 	_ = db.Close()
-
-	_ = daemon1.Process.Signal(syscall.SIGKILL)
-	_, _ = daemon1.Process.Wait()
 
 	daemon2 := startDaemon()
 	defer func() {

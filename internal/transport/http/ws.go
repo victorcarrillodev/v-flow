@@ -19,7 +19,12 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OriginPatterns: []string{"127.0.0.1:*", "localhost:*", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"},
+		OriginPatterns: []string{
+			"127.0.0.1", "127.0.0.1:*",
+			"localhost", "localhost:*",
+			"[::1]", "[::1]:*",
+			"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
+		},
 	})
 	if err != nil {
 		return
@@ -35,8 +40,12 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 
 	lastSeq := afterSeq
 	if afterSeq > 0 || r.URL.Query().Has("after_seq") {
-		replayed, err := s.bus.ReplayAfter(ctx, afterSeq, 500)
-		if err == nil {
+		const pageSize = 500
+		for {
+			replayed, err := s.bus.ReplayAfter(ctx, lastSeq, pageSize)
+			if err != nil || len(replayed) == 0 {
+				break
+			}
 			for _, evt := range replayed {
 				if evt.Seq <= lastSeq {
 					continue
@@ -45,6 +54,9 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				lastSeq = evt.Seq
+			}
+			if len(replayed) < pageSize {
+				break
 			}
 		}
 	}

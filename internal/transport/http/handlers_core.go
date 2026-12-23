@@ -46,10 +46,24 @@ func (s *Server) CreateProject(ctx context.Context, req gen.CreateProjectRequest
 	if req.Body.DefaultBranch != nil && *req.Body.DefaultBranch != "" {
 		branch = *req.Body.DefaultBranch
 	}
+	repoPath := req.Body.RepoPath
+	var stack []string
+	if s.hooks.InspectProject != nil {
+		insp, detected, err := s.hooks.InspectProject(ctx, repoPath)
+		if err != nil {
+			return gen.CreateProject400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_repo", err.Error())}, nil
+		}
+		repoPath = insp.RepoPath
+		stack = detected
+		if req.Body.DefaultBranch == nil || *req.Body.DefaultBranch == "" {
+			branch = insp.Branch
+		}
+	}
 	proj, err := s.db.CreateProject(ctx, domain.Project{
 		Name:          req.Body.Name,
-		RepoPath:      req.Body.RepoPath,
+		RepoPath:      repoPath,
 		DefaultBranch: branch,
+		DetectedStack: stack,
 	})
 	if err != nil {
 		return gen.CreateProject400JSONResponse{ErrorResponseJSONResponse: errPayload("create_failed", err.Error())}, nil

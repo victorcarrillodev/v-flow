@@ -1,3 +1,25 @@
 @import "tailwindcss";
+@source "../../../packages/ui/src";
 @import "../../../packages/ui/src/tokens.css";
 @import "@xyflow/react/dist/style.css";
+
+.react-flow__controls-button {
+	background: var(--vf-surface) !important;
+	color: var(--vf-text) !important;
+	border-bottom: 1px solid var(--vf-border) !important;
+}
+
+.react-flow__controls-button:hover {
+	background: var(--vf-surface-elevated) !important;
+}
+
+.react-flow__minimap {
+	background: var(--vf-surface) !important;
+	border: 1px solid var(--vf-border) !important;
+	border-radius: 6px;
+}
+
+.react-flow__attribution {
+	background: var(--vf-surface) !important;
+	color: var(--vf-text-muted) !important;
+}

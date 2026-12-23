@@ -25,11 +25,13 @@ describe("@vflow/ui components", () => {
 
 	it("strips ANSI escape sequences in AnsiLogConsole", () => {
 		const red = `${String.fromCharCode(27)}[31merror line${String.fromCharCode(27)}[0m`;
-		render(<AnsiLogConsole lines={[red]} />);
+		const erasePrefix = `${String.fromCharCode(27)}[2Khello`;
+		render(<AnsiLogConsole lines={[red, erasePrefix]} />);
 		expect(screen.getByText("error line")).toBeTruthy();
+		expect(screen.getByText("hello")).toBeTruthy();
 	});
 
-	it("filters and selects CommandPalette items", () => {
+	it("filters, selects, and closes CommandPalette with Escape", () => {
 		const onSelect = vi.fn();
 		const onClose = vi.fn();
 		render(
@@ -42,9 +44,12 @@ describe("@vflow/ui components", () => {
 				]}
 			/>,
 		);
-		fireEvent.change(screen.getByRole("textbox"), { target: { value: "workflow" } });
+		const combobox = screen.getByRole("combobox");
+		fireEvent.change(combobox, { target: { value: "workflow" } });
 		fireEvent.click(screen.getByText("Go to Workflows"));
 		expect(onSelect).toHaveBeenCalledTimes(1);
 		expect(onClose).toHaveBeenCalledTimes(1);
+		fireEvent.keyDown(combobox, { key: "Escape" });
+		expect(onClose).toHaveBeenCalledTimes(2);
 	});
 });

@@ -7,6 +7,7 @@ import (
 
 	"github.com/victorcarrillodev/v-flow/adapters/agents/mock"
 	"github.com/victorcarrillodev/v-flow/internal/application"
+	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/storage"
 )
 
@@ -47,5 +48,40 @@ func TestAgentRegistry_DetectHealthAndFallbacks(t *testing.T) {
 	excluded, err := reg.FindFallbackCandidates(ctx, []string{"code"}, map[string]bool{"mock": true})
 	if err != nil || len(excluded) != 0 {
 		t.Fatalf("expected no candidates when mock excluded, got %+v err=%v", excluded, err)
+	}
+}
+
+func TestAgentRegistry_DetectAllPreservesConfigJSON(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reg-cfg.db"))
+	if err != nil {
+		t.Fatalf("storage.Open: %v", err)
+	}
+	defer db.Close()
+
+	_, err = db.UpsertAgent(ctx, domain.Agent{
+		ID:          "mock",
+		Name:        "Mock",
+		AdapterType: "mock",
+		Available:   true,
+		Healthy:     true,
+		Config:      map[string]string{"binary_path": "/custom/bin", "env:API_KEY": "env://MY_KEY"},
+	})
+	if err != nil {
+		t.Fatalf("seed agent config: %v", err)
+	}
+
+	reg := application.NewAgentRegistry(db)
+	reg.Register(mock.New())
+	if _, err := reg.DetectAll(ctx); err != nil {
+		t.Fatalf("DetectAll: %v", err)
+	}
+
+	persisted, err := db.ListAgents(ctx)
+	if err != nil || len(persisted) != 1 {
+		t.Fatalf("ListAgents: %+v err=%v", persisted, err)
+	}
+	if persisted[0].Config["env:API_KEY"] != "env://MY_KEY" {
+		t.Fatalf("DetectAll wiped config_json: %+v", persisted[0].Config)
 	}
 }

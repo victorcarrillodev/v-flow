@@ -93,3 +93,30 @@ func TestScheduler_ParallelDAGAndFallbackApproval(t *testing.T) {
 		t.Fatalf("expected suggested_agent=mock, got %+v", store.approvals[0].Payload)
 	}
 }
+
+func TestScheduler_UpstreamFailureDoesNotDeadlock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	sched := scheduler.New(2, &fakeStore{}, nil, nil)
+	tasks := []domain.Task{
+		{ID: "parent", ProjectID: "p1", ExecutionID: "e1"},
+		{ID: "child", ProjectID: "p1", ExecutionID: "e1"},
+		{ID: "grandchild", ProjectID: "p1", ExecutionID: "e1"},
+	}
+	deps := []domain.TaskDependency{
+		{TaskID: "child", DependsOnID: "parent"},
+		{TaskID: "grandchild", DependsOnID: "child"},
+	}
+
+	wantErr := errors.New("parent failed")
+	err := sched.RunDAG(ctx, tasks, deps, func(_ context.Context, task domain.Task) error {
+		if task.ID == "parent" {
+			return wantErr
+		}
+		return nil
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected %v without deadlock, got %v", wantErr, err)
+	}
+}

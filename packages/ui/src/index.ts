@@ -1,4 +1,30 @@
 export { type CommandItem, CommandPalette } from "./components/CommandPalette.js";
-export { AnsiLogConsole, DiffViewer, type DiffViewerProps } from "./components/DiffAndConsole.js";
-export { ActionButton, Panel, StatusBadge } from "./components/Primitives.js";
-export { type Locale, type MessageKey, messages, t } from "./i18n.js";
+export {
+	AnsiLogConsole,
+	type DiffFileEntry,
+	DiffViewer,
+	parseAnsiLine,
+} from "./components/DiffAndConsole.js";
+export { FieldLabel, TextArea, TextInput } from "./components/FormControls.js";
+export {
+	ModalDialog,
+	SimpleTooltip,
+	SlideDrawer,
+	TooltipProvider,
+} from "./components/Overlays.js";
+export {
+	ActionButton,
+	EmptyState,
+	ErrorAlert,
+	Panel,
+	Skeleton,
+	StatusBadge,
+} from "./components/Primitives.js";
+export {
+	Toaster,
+	type ToastItem,
+	type ToastVariant,
+	toast,
+	useToastStore,
+} from "./components/Toast.js";
+export { type I18nKey, type Locale, t, tStatus } from "./i18n.js";

@@ -103,11 +103,6 @@ func TestCLI_JSONCommandsEndToEnd(t *testing.T) {
 		t.Fatalf("capabilities list unexpected: %+v err=%v", caps, err)
 	}
 
-	var trusted domain.Capability
-	if err := json.Unmarshal([]byte(runCLI("capabilities", "trust", caps[0].ID, "--status", "trusted", "--note", "cli ok")), &trusted); err != nil || trusted.TrustStatus != domain.TrustTrusted {
-		t.Fatalf("capabilities trust unexpected: %+v err=%v", trusted, err)
-	}
-
 	var apps []domain.Approval
 	if err := json.Unmarshal([]byte(runCLI("approval", "list", "--status", "pending")), &apps); err != nil || len(apps) == 0 {
 		t.Fatalf("approval list unexpected: %+v err=%v", apps, err)
@@ -116,6 +111,16 @@ func TestCLI_JSONCommandsEndToEnd(t *testing.T) {
 	var decided domain.Approval
 	if err := json.Unmarshal([]byte(runCLI("approval", "approve", apps[0].ID, "--note", "approved via cli")), &decided); err != nil || decided.Status != domain.ApprovalApproved {
 		t.Fatalf("approval approve unexpected: %+v err=%v", decided, err)
+	}
+
+	var trusted domain.Capability
+	if err := json.Unmarshal([]byte(runCLI("capabilities", "trust", caps[0].ID, "--status", "trusted", "--note", "cli ok")), &trusted); err != nil || trusted.TrustStatus != domain.TrustTrusted {
+		t.Fatalf("capabilities trust unexpected: %+v err=%v", trusted, err)
+	}
+
+	var runs []domain.Run
+	if err := json.Unmarshal([]byte(runCLI("run", "list")), &runs); err != nil {
+		t.Fatalf("run list unexpected: %v", err)
 	}
 
 	var audits []domain.AuditLog

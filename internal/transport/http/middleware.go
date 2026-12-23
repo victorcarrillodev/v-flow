@@ -29,7 +29,7 @@ func IsAllowedOrigin(origin string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	return host == "127.0.0.1" || host == "localhost"
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
 func (s *Server) securityMiddleware(next http.Handler) http.Handler {
@@ -75,6 +75,14 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 		if !ValidateBearerToken(authHeader, s.token) {
 			writeJSONError(w, http.StatusUnauthorized, "unauthorized", "invalid or missing bearer token", corrID)
 			return
+		}
+
+		// CSRF defense for browser-origin mutating requests (NFR-02).
+		if origin != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if r.Header.Get("X-VFlow-CSRF") == "" {
+				writeJSONError(w, http.StatusForbidden, "csrf_required", "missing X-VFlow-CSRF header", corrID)
+				return
+			}
 		}
 
 		next.ServeHTTP(w, r)

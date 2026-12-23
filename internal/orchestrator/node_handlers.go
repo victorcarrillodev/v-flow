@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,11 +19,7 @@ func (e *WorkflowEngine) executeNode(ctx context.Context, st *execState, node do
 		return false, nil, nil
 
 	case domain.NodeCapabilityResolver:
-		raw := strings.TrimSpace(node.Config["capabilities"])
-		st.mu.Lock()
-		st.vars["resolved_capabilities"] = raw
-		st.mu.Unlock()
-		return false, nil, nil
+		return false, nil, e.execCapabilityResolverNode(ctx, st, node)
 
 	case domain.NodeTask:
 		title := node.Config["title"]
@@ -56,7 +53,8 @@ func (e *WorkflowEngine) executeNode(ctx context.Context, st *execState, node do
 		return false, nil, nil
 
 	case domain.NodeAgent:
-		return false, nil, e.execAgentNode(ctx, st, node)
+		paused, err := e.execAgentNode(ctx, st, node)
+		return paused, nil, err
 
 	case domain.NodeCondition:
 		st.mu.Lock()
@@ -89,10 +87,10 @@ func (e *WorkflowEngine) executeNode(ctx context.Context, st *execState, node do
 		if err != nil {
 			return false, nil, err
 		}
+		st.mu.Lock()
+		st.pausedApprovalID = app.ID
+		st.mu.Unlock()
 		e.emit(ctx, st.execution, taskID, runID, "approval.requested", map[string]string{"approval_id": app.ID, "reason": reason})
-		if node.Config["auto_continue_test"] == "true" {
-			return false, nil, nil
-		}
 		return true, nil, nil
 
 	case domain.NodeVerification:
@@ -110,6 +108,32 @@ func (e *WorkflowEngine) executeNode(ctx context.Context, st *execState, node do
 	default:
 		return false, nil, fmt.Errorf("%w: unsupported node type %q", domain.ErrInvalidWorkflow, node.Type)
 	}
+}
+
+func (e *WorkflowEngine) execCapabilityResolverNode(ctx context.Context, st *execState, node domain.WorkflowNode) error {
+	raw := strings.TrimSpace(node.Config["capabilities"])
+	if raw != "" && e.db != nil {
+		caps, err := e.db.ListCapabilities(ctx, st.project.ID)
+		if err == nil {
+			byName := make(map[string]domain.Capability, len(caps))
+			for _, c := range caps {
+				byName[c.Name] = c
+			}
+			for _, req := range strings.Split(raw, ",") {
+				name := strings.TrimSpace(req)
+				if name == "" {
+					continue
+				}
+				if c, ok := byName[name]; ok && c.TrustStatus != domain.TrustTrusted {
+					return fmt.Errorf("%w: capability %q is %s and cannot be used without approval", domain.ErrQuarantined, name, c.TrustStatus)
+				}
+			}
+		}
+	}
+	st.mu.Lock()
+	st.vars["resolved_capabilities"] = raw
+	st.mu.Unlock()
+	return nil
 }
 
 func (e *WorkflowEngine) execVerificationNode(ctx context.Context, st *execState) error {
@@ -139,20 +163,31 @@ func (e *WorkflowEngine) execVerificationNode(ctx context.Context, st *execState
 	st.mu.Lock()
 	st.vars["verification_status"] = rep.Status
 	st.mu.Unlock()
+
+	done := time.Now().UTC()
 	if rep.Status == "failed" {
+		run.Status = domain.RunFailed
+		run.ErrorMsg = rep.Summary
+		run.CompletedAt = &done
+		_ = e.db.UpdateRun(ctx, run)
+		_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskFailed, run.AgentID, task.RetryCount)
 		return fmt.Errorf("%w: verification failed for task %s (%s)", domain.ErrValidation, task.ID, rep.Summary)
 	}
+	run.Status = domain.RunSucceeded
+	run.CompletedAt = &done
+	_ = e.db.UpdateRun(ctx, run)
+	_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskSucceeded, run.AgentID, task.RetryCount)
 	return nil
 }
 
-func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node domain.WorkflowNode) error {
+func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node domain.WorkflowNode) (bool, error) {
 	agentID := node.Config["agent_id"]
 	if agentID == "" {
 		agentID = "mock"
 	}
 	adapter, err := e.registry.Get(agentID)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	task, err := e.db.CreateTask(ctx, domain.Task{
@@ -166,7 +201,7 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 		Status:          domain.TaskRunning,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	now := time.Now().UTC()
@@ -180,61 +215,112 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 		StartedAt:   &now,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	st.mu.Lock()
-	workDir := st.lastWS.WorktreePath
-	st.mu.Unlock()
+	runCtx, cancel := context.WithCancel(ctx)
+	if e.regRunCxl != nil {
+		e.regRunCxl(run.ID, cancel)
+	}
+	defer func() {
+		cancel()
+		if e.unregRunCxl != nil {
+			e.unregRunCxl(run.ID)
+		}
+	}()
 
-	if workDir == "" && e.workspace != nil && st.project.RepoPath != "" {
-		ws, err := e.workspace.CreateWorktree(ctx, domain.CreateWorktreeRequest{
+	// Always provision a dedicated worktree per Run for strict parallel isolation.
+	var ws domain.Workspace
+	workDir := ""
+	if e.workspace != nil && st.project.RepoPath != "" {
+		ws, err = e.workspace.CreateWorktree(runCtx, domain.CreateWorktreeRequest{
 			ProjectID: st.project.ID,
 			RunID:     run.ID,
 			TaskSlug:  task.Key,
 			RepoPath:  st.project.RepoPath,
 		})
 		if err != nil {
-			return err
+			if errors.Is(err, domain.ErrDirtyWorkingTree) {
+				app, appErr := e.db.CreateApproval(ctx, domain.Approval{
+					ProjectID:   st.project.ID,
+					ExecutionID: st.execution.ID,
+					TaskID:      task.ID,
+					RunID:       run.ID,
+					GateType:    domain.GateDirtyWorkingTree,
+					Status:      domain.ApprovalPending,
+					RiskLevel:   "high",
+					Reason:      "repository working tree is dirty; explicit human decision required",
+					Payload:     map[string]string{"node_id": node.ID, "error": err.Error()},
+				})
+				if appErr == nil {
+					st.mu.Lock()
+					st.pausedApprovalID = app.ID
+					st.mu.Unlock()
+					_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskNeedsApproval, agentID, task.RetryCount)
+					e.emit(ctx, st.execution, task.ID, run.ID, "approval.requested", map[string]string{"approval_id": app.ID, "gate_type": string(domain.GateDirtyWorkingTree)})
+					return true, nil
+				}
+			}
+			return false, err
 		}
-		st.mu.Lock()
-		st.lastWS = ws
-		st.mu.Unlock()
 		workDir = ws.WorktreePath
 		run.WorkspaceID = ws.ID
+		// Persist workspace_id immediately before running agent so crash recovery sees it.
+		_ = e.db.UpdateRun(ctx, run)
 	}
 
+	// Resolve secret references configured for this agent (env:// / libsecret://).
+	extraEnv := e.resolveAgentEnv(ctx, agentID)
 	meta := make(map[string]string, len(node.Config))
 	for k, v := range node.Config {
 		meta[k] = v
 	}
-	handle, err := adapter.StartRun(ctx, domain.AgentRunRequest{
+	handle, err := adapter.StartRun(runCtx, domain.AgentRunRequest{
 		RunID:    run.ID,
 		TaskID:   task.ID,
 		WorkDir:  workDir,
 		Prompt:   node.Config["prompt"],
 		Mode:     "execute",
+		ExtraEnv: extraEnv,
 		Metadata: meta,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	for evt := range handle.Events() {
-		e.emit(ctx, st.execution, task.ID, run.ID, "agent."+evt.Type, map[string]string{"message": evt.Message})
+		msg := evt.Message
+		if e.redactor != nil {
+			msg = e.redactor.Redact(msg)
+		}
+		e.emit(runCtx, st.execution, task.ID, run.ID, "agent."+evt.Type, map[string]string{"message": msg})
 	}
 	res, err := handle.Wait()
 	if err != nil {
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer bgCancel()
 		done := time.Now().UTC()
+		errMsg := err.Error()
+		if e.redactor != nil {
+			errMsg = e.redactor.Redact(errMsg)
+		}
 		run.Status = domain.RunFailed
-		run.ErrorMsg = err.Error()
+		if errors.Is(err, context.Canceled) {
+			run.Status = domain.RunCancelled
+		}
+		run.ErrorMsg = errMsg
 		run.CompletedAt = &done
-		_ = e.db.UpdateRun(ctx, run)
-		return err
+		_ = e.db.UpdateRun(bgCtx, run)
+		_ = e.db.UpdateTaskStatus(bgCtx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
+		return false, err
 	}
 
-	// Constitution P4: running -> verifying -> succeeded.
+	summary := res.Summary
+	if e.redactor != nil {
+		summary = e.redactor.Redact(summary)
+	}
+	// Constitution P4: stay in verifying until VerificationEngine completes.
 	run.Status = domain.RunVerifying
-	run.AgentSummary = res.Summary
+	run.AgentSummary = summary
 	run.InputTokens = res.InputTokens
 	run.OutputTokens = res.OutputTokens
 	run.TotalTokens = res.TotalTokens
@@ -242,18 +328,73 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 	_ = e.db.UpdateRun(ctx, run)
 	_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskVerifying, agentID, task.RetryCount)
 
-	done := time.Now().UTC()
-	run.Status = domain.RunSucceeded
-	run.CompletedAt = &done
-	_ = e.db.UpdateRun(ctx, run)
-	_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskSucceeded, agentID, task.RetryCount)
-
 	st.mu.Lock()
 	st.lastTask = task
 	st.lastRun = run
-	st.vars["last_agent_summary"] = res.Summary
+	if ws.WorktreePath != "" {
+		st.lastWS = ws
+	}
+	st.nodeRuns[node.ID] = run.ID
+	st.vars["last_agent_summary"] = summary
+	hasVerifyNode := st.hasVerifyNode
 	st.mu.Unlock()
-	return nil
+
+	if !hasVerifyNode {
+		var diff domain.DiffReport
+		if e.workspace != nil && ws.WorktreePath != "" {
+			diff, _ = e.workspace.CaptureDiff(ctx, ws)
+		}
+		if e.verifier != nil {
+			rep, vErr := e.verifier.Verify(ctx, task, ws, diff)
+			if vErr != nil {
+				return false, vErr
+			}
+			if rep.RunID == "" {
+				rep.RunID = run.ID
+			}
+			_, _ = e.db.InsertVerificationReport(ctx, rep)
+			done := time.Now().UTC()
+			if rep.Status == "failed" {
+				run.Status = domain.RunFailed
+				run.ErrorMsg = rep.Summary
+				run.CompletedAt = &done
+				_ = e.db.UpdateRun(ctx, run)
+				_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
+				return false, fmt.Errorf("%w: verification failed (%s)", domain.ErrValidation, rep.Summary)
+			}
+		}
+		done := time.Now().UTC()
+		run.Status = domain.RunSucceeded
+		run.CompletedAt = &done
+		_ = e.db.UpdateRun(ctx, run)
+		_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskSucceeded, agentID, task.RetryCount)
+	}
+	return false, nil
+}
+
+func (e *WorkflowEngine) resolveAgentEnv(ctx context.Context, agentID string) map[string]string {
+	if e.secrets == nil || e.registry == nil {
+		return nil
+	}
+	cfg := e.registry.GetStoredConfig(ctx, agentID)
+	if len(cfg) == 0 {
+		return nil
+	}
+	env := make(map[string]string)
+	for k, ref := range cfg {
+		if !strings.HasPrefix(k, "env:") || ref == "" {
+			continue
+		}
+		envName := strings.TrimPrefix(k, "env:")
+		val, err := e.secrets.Resolve(ctx, ref)
+		if err == nil && val != "" {
+			if reg, ok := e.redactor.(interface{ Register(string) }); ok {
+				reg.Register(val)
+			}
+			env[envName] = val
+		}
+	}
+	return env
 }
 
 func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node domain.WorkflowNode) error {

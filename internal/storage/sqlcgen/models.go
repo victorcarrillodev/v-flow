@@ -249,6 +249,18 @@ type Workflow struct {
 	UpdatedAt      string `json:"updated_at"`
 }
 
+type WorkflowCheckpoint struct {
+	ExecutionID    string `json:"execution_id"`
+	CompletedJson  string `json:"completed_json"`
+	SkippedJson    string `json:"skipped_json"`
+	EdgeActiveJson string `json:"edge_active_json"`
+	VarsJson       string `json:"vars_json"`
+	NodeRunsJson   string `json:"node_runs_json"`
+	PausedNodeID   string `json:"paused_node_id"`
+	ApprovalID     string `json:"approval_id"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
 type Workspace struct {
 	ID           string `json:"id"`
 	ProjectID    string `json:"project_id"`

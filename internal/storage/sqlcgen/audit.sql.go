@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const insertAuditLog = `-- name: InsertAuditLog :one
@@ -77,6 +78,75 @@ type ListAuditLogsParams struct {
 
 func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditLogs, arg.Column1, arg.ProjectID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditLog{}
+	for rows.Next() {
+		var i AuditLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Actor,
+			&i.Resource,
+			&i.Action,
+			&i.PolicyDecision,
+			&i.ApprovalID,
+			&i.Result,
+			&i.Detail,
+			&i.CorrelationID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditLogsFiltered = `-- name: ListAuditLogsFiltered :many
+SELECT id, project_id, actor, resource, "action", policy_decision, approval_id, result, detail, correlation_id, created_at FROM audit_logs
+WHERE (? = '' OR project_id = ?)
+  AND (? = '' OR actor = ?)
+  AND (? = '' OR action = ?)
+  AND (? = '' OR resource LIKE '%' || ? || '%' OR detail LIKE '%' || ? || '%')
+ORDER BY created_at DESC
+LIMIT ?
+`
+
+type ListAuditLogsFilteredParams struct {
+	Column1   any            `json:"column_1"`
+	ProjectID string         `json:"project_id"`
+	Column3   any            `json:"column_3"`
+	Actor     string         `json:"actor"`
+	Column5   any            `json:"column_5"`
+	Action    string         `json:"action"`
+	Column7   any            `json:"column_7"`
+	Column8   sql.NullString `json:"column_8"`
+	Column9   sql.NullString `json:"column_9"`
+	Limit     int64          `json:"limit"`
+}
+
+func (q *Queries) ListAuditLogsFiltered(ctx context.Context, arg ListAuditLogsFilteredParams) ([]AuditLog, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditLogsFiltered,
+		arg.Column1,
+		arg.ProjectID,
+		arg.Column3,
+		arg.Actor,
+		arg.Column5,
+		arg.Action,
+		arg.Column7,
+		arg.Column8,
+		arg.Column9,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

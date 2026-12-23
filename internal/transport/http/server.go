@@ -20,6 +20,7 @@ type Server struct {
 	startedAt    time.Time
 	db           *storage.DB
 	bus          domain.EventBus
+	redactor     domain.SecretRedactor
 	logger       *slog.Logger
 	pingInterval time.Duration
 
@@ -29,20 +30,24 @@ type Server struct {
 
 // ServerHooks allows Phase 2 and Phase 3 services to plug into REST handlers cleanly.
 type ServerHooks struct {
-	DetectAgents     func(ctx context.Context) ([]domain.Agent, error)
-	HealthAgent      func(ctx context.Context, id string) (domain.HealthResult, error)
-	GetProjectStatus func(ctx context.Context, projectID string) (gen.ProjectStatus, error)
-	ScanCapabilities func(ctx context.Context, projectID string) (discovered, quarantined int, err error)
-	TrustCapability  func(ctx context.Context, capID string, status domain.TrustStatus, actor, approvalID, note string) (domain.Capability, error)
-	VerifyRun        func(ctx context.Context, runID string) (domain.VerificationReport, error)
-	RunWorkflow      func(ctx context.Context, workflowID string, vars map[string]string) (domain.Execution, error)
-	ValidateWF       func(ctx context.Context, yamlContent string) ([]string, error)
-	GetRunDiff       func(ctx context.Context, runID string) (domain.DiffReport, error)
-	IntegrateRun     func(ctx context.Context, runID, approvalID string, mode domain.IntegrationMode, targetBranch, commitMsg string) (domain.IntegrationResult, error)
-	CancelRun        func(ctx context.Context, runID string) error
-	CancelExec       func(ctx context.Context, execID string) error
-	PlanTask         func(ctx context.Context, taskID, agentID, goal string) (domain.Approval, error)
-	OnDecide         func(ctx context.Context, approval domain.Approval) error
+	DetectAgents       func(ctx context.Context) ([]domain.Agent, error)
+	HealthAgent        func(ctx context.Context, id string) (domain.HealthResult, error)
+	UpdateAgentConfig  func(ctx context.Context, id, binaryPath string, envRefs map[string]string) (domain.Agent, error)
+	CreateGenericAgent func(ctx context.Context, id, name, binaryPath string, argTemplate []string, networkRequired bool, envRefs map[string]string) (domain.Agent, error)
+	InspectProject     func(ctx context.Context, repoPath string) (domain.RepoInspection, []string, error)
+	GetProjectStatus   func(ctx context.Context, projectID string) (gen.ProjectStatus, error)
+	ScanCapabilities   func(ctx context.Context, projectID string) (discovered, quarantined int, err error)
+	TrustCapability    func(ctx context.Context, capID string, status domain.TrustStatus, actor, approvalID, note string) (domain.Capability, error)
+	VerifyRun          func(ctx context.Context, runID string) (domain.VerificationReport, error)
+	RunWorkflow        func(ctx context.Context, workflowID string, vars map[string]string) (domain.Execution, error)
+	ResumeExecution    func(ctx context.Context, executionID string) (domain.Execution, error)
+	ValidateWF         func(ctx context.Context, yamlContent string) ([]string, error)
+	GetRunDiff         func(ctx context.Context, runID string) (domain.DiffReport, error)
+	IntegrateRun       func(ctx context.Context, runID, approvalID string, mode domain.IntegrationMode, targetBranch, commitMsg string) (domain.IntegrationResult, error)
+	CancelRun          func(ctx context.Context, runID string) error
+	CancelExec         func(ctx context.Context, execID string) error
+	PlanTask           func(ctx context.Context, taskID, agentID, goal string) (domain.Approval, error)
+	OnDecide           func(ctx context.Context, approval domain.Approval) error
 }
 
 // Config configures the local HTTP/WS Server.
@@ -52,6 +57,7 @@ type Config struct {
 	Token        string
 	DB           *storage.DB
 	Bus          domain.EventBus
+	Redactor     domain.SecretRedactor
 	Logger       *slog.Logger
 	PingInterval time.Duration
 	Hooks        ServerHooks
@@ -76,6 +82,7 @@ func NewServer(cfg Config) (*Server, error) {
 		startedAt:    time.Now().UTC(),
 		db:           cfg.DB,
 		bus:          cfg.Bus,
+		redactor:     cfg.Redactor,
 		logger:       logger,
 		pingInterval: cfg.PingInterval,
 		hooks:        cfg.Hooks,

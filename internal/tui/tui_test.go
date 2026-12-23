@@ -47,3 +47,35 @@ func TestTUIModel_NavigationI18nFilterAndEvents(t *testing.T) {
 		t.Fatalf("expected live event in Tasks detail pane, got:\n%s", m.View())
 	}
 }
+
+func TestTUIModel_FilteredDetailAndUTF8Filter(t *testing.T) {
+	m := NewModel(context.Background(), nil)
+	updated, _ := m.Update(snapshotMsg{
+		Approvals: []domain.Approval{
+			{ID: "a-first", GateType: domain.GateIntegration, Status: domain.ApprovalPending, Reason: "first gate"},
+			{ID: "a-second", GateType: domain.GateCapabilityQuarantine, Status: domain.ApprovalPending, Reason: "revisión española"},
+		},
+	})
+	m = updated.(Model)
+	m.tab = TabApprovals
+	m.filter = "española"
+	m.clampCursor()
+
+	filtered := m.filteredApprovals()
+	if len(filtered) != 1 || filtered[0].ID != "a-second" {
+		t.Fatalf("expected filtered approval a-second, got %+v", filtered)
+	}
+	detail := m.currentDetail()
+	if !strings.Contains(detail, "revisión española") {
+		t.Fatalf("expected detail to show filtered approval, got %q", detail)
+	}
+
+	// Verify UTF-8 rune input appends multi-byte characters cleanly.
+	m.filter = ""
+	m.filtering = true
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'ñ'}})
+	m = updated.(Model)
+	if m.filter != "ñ" {
+		t.Fatalf("expected UTF-8 rune ñ in filter, got %q", m.filter)
+	}
+}

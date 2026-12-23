@@ -1,8 +1,10 @@
 package cliagent_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/victorcarrillodev/v-flow/adapters/agents/cliagent"
@@ -55,5 +57,30 @@ sleep 30
 				InvalidConfig:     map[string]string{"binary_path": "bad\x00path"},
 			})
 		})
+	}
+}
+
+func TestCLIAdapter_BrokenBinaryReportedUnavailableAndUnhealthy(t *testing.T) {
+	brokenScript := writeStubScript(t, `
+echo "missing /opt/claude-code/bin/claude" >&2
+exit 127
+`)
+	ad := cliagent.NewClaude(brokenScript)
+	det, err := ad.Detect(context.Background())
+	if err != nil {
+		t.Fatalf("Detect returned unexpected error: %v", err)
+	}
+	if det.Available {
+		t.Fatalf("expected broken binary (exit 127) to be unavailable, got %+v", det)
+	}
+	if !strings.Contains(det.Detail, "missing /opt/claude-code/bin/claude") {
+		t.Fatalf("expected real stderr detail, got %q", det.Detail)
+	}
+	hr, err := ad.HealthCheck(context.Background())
+	if err != nil {
+		t.Fatalf("HealthCheck returned unexpected error: %v", err)
+	}
+	if hr.Healthy {
+		t.Fatalf("expected broken binary to be unhealthy, got %+v", hr)
 	}
 }

@@ -1,4 +1,4 @@
-.PHONY: generate-contracts generate-sqlc migrate-up test lint build verify
+.PHONY: generate-contracts generate-sqlc migrate-up test lint build verify desktop-dev desktop-build
 
 BIN_DIR := bin
 VFLOW_BIN := $(BIN_DIR)/vflow
@@ -33,3 +33,9 @@ build:
 
 verify:
 	./scripts/hooks/verify-task.sh --force
+
+desktop-dev:
+	./scripts/dev/desktop-dev.sh
+
+desktop-build:
+	bun run desktop:build

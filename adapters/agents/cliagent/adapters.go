@@ -3,8 +3,11 @@ package cliagent
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/victorcarrillodev/v-flow/adapters/agents/clibase"
@@ -26,6 +29,7 @@ type Spec struct {
 
 // Adapter wraps a CLI-based coding agent on top of the shared clibase runner.
 type Adapter struct {
+	mu   sync.RWMutex
 	spec Spec
 }
 
@@ -34,7 +38,16 @@ func New(spec Spec) *Adapter {
 	return &Adapter{spec: spec}
 }
 
+// SetBinaryPath updates the configured binary path override safely at runtime.
+func (a *Adapter) SetBinaryPath(path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.spec.BinaryPath = strings.TrimSpace(path)
+}
+
 func (a *Adapter) binary() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if a.spec.BinaryPath != "" {
 		return a.spec.BinaryPath
 	}
@@ -42,6 +55,8 @@ func (a *Adapter) binary() string {
 }
 
 func (a *Adapter) Describe() domain.AgentDescriptor {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	return domain.AgentDescriptor{
 		ID:              a.spec.ID,
 		Name:            a.spec.Name,
@@ -51,37 +66,107 @@ func (a *Adapter) Describe() domain.AgentDescriptor {
 	}
 }
 
+// resolveBinary locates bin via PATH first, then probes standard user bin directories
+// so desktop-launched daemons still find CLIs installed outside minimal login PATHs.
+func resolveBinary(bin string) (string, error) {
+	if bin == "" {
+		return "", fmt.Errorf("empty binary name")
+	}
+	if strings.ContainsRune(bin, filepath.Separator) {
+		info, err := os.Stat(bin)
+		if err != nil {
+			return "", err
+		}
+		if info.IsDir() || info.Mode()&0o111 == 0 {
+			return "", fmt.Errorf("%q is not executable", bin)
+		}
+		return bin, nil
+	}
+	if path, err := exec.LookPath(bin); err == nil {
+		return path, nil
+	}
+	for _, dir := range commonUserBinDirs() {
+		candidate := filepath.Join(dir, bin)
+		info, err := os.Stat(candidate)
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("binary %q not found in PATH or common user bin dirs", bin)
+}
+
+func commonUserBinDirs() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return []string{"/usr/local/bin"}
+	}
+	dirs := []string{
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".bun", "bin"),
+		filepath.Join(home, ".npm-global", "bin"),
+		filepath.Join(home, ".local", "share", "pnpm"),
+		filepath.Join(home, ".cargo", "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".opencode", "bin"),
+		"/usr/local/bin",
+	}
+	if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil {
+		dirs = append(dirs, matches...)
+	}
+	return dirs
+}
+
 func (a *Adapter) Detect(ctx context.Context) (domain.DetectResult, error) {
 	bin := a.binary()
-	path, err := exec.LookPath(bin)
+	path, err := resolveBinary(bin)
 	if err != nil {
 		return domain.DetectResult{
 			Available: false,
-			Detail:    fmt.Sprintf("binary %q not found in PATH", bin),
+			Detail:    err.Error(),
 		}, nil
 	}
 
-	version := "unknown"
 	vArgs := a.spec.VersionArgs
 	if len(vArgs) == 0 {
 		vArgs = []string{"--version"}
 	}
-	vCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	vCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(vCtx, path, vArgs...).CombinedOutput()
-	if err == nil {
-		first := strings.TrimSpace(strings.Split(string(out), "\n")[0])
-		if first != "" {
-			version = first
+	first := firstNonEmptyLine(string(out))
+	if err != nil {
+		detail := first
+		if detail == "" {
+			detail = fmt.Sprintf("version check failed: %v", err)
 		}
+		return domain.DetectResult{
+			Available:  false,
+			BinaryPath: path,
+			Version:    "",
+			Detail:     detail,
+		}, nil
 	}
 
+	version := first
+	if version == "" {
+		version = "unknown"
+	}
 	return domain.DetectResult{
 		Available:  true,
 		BinaryPath: path,
 		Version:    version,
 		Detail:     "detected",
 	}, nil
+}
+
+func firstNonEmptyLine(raw string) string {
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 func (a *Adapter) ValidateConfig(cfg map[string]string) error {
@@ -104,14 +189,18 @@ func (a *Adapter) HealthCheck(ctx context.Context) (domain.HealthResult, error) 
 
 func (a *Adapter) StartRun(ctx context.Context, req domain.AgentRunRequest) (domain.AgentRunHandle, error) {
 	bin := a.binary()
-	path, err := exec.LookPath(bin)
+	path, err := resolveBinary(bin)
 	if err != nil {
-		return nil, fmt.Errorf("%w: binary %q not found", domain.ErrAgentUnavailable, bin)
+		return nil, fmt.Errorf("%w: %w", domain.ErrAgentUnavailable, err)
 	}
 
+	a.mu.RLock()
+	buildArgs := a.spec.BuildArgs
+	a.mu.RUnlock()
+
 	var args []string
-	if a.spec.BuildArgs != nil {
-		args = a.spec.BuildArgs(req)
+	if buildArgs != nil {
+		args = buildArgs(req)
 	} else {
 		args = []string{req.Prompt}
 	}
@@ -142,6 +231,9 @@ func NewClaude(binaryPath string) *Adapter {
 		NetworkRequired: true,
 		Capabilities:    []string{"code", "plan", "stream-json"},
 		BuildArgs: func(req domain.AgentRunRequest) []string {
+			if req.Mode == "plan" {
+				return []string{"-p", req.Prompt, "--output-format", "json", "--permission-mode", "plan"}
+			}
 			return []string{"-p", req.Prompt, "--output-format", "stream-json", "--verbose"}
 		},
 	})
@@ -174,6 +266,9 @@ func NewCodex(binaryPath string) *Adapter {
 		NetworkRequired: true,
 		Capabilities:    []string{"code", "plan", "json"},
 		BuildArgs: func(req domain.AgentRunRequest) []string {
+			if req.Mode == "plan" {
+				return []string{"exec", "--sandbox", "read-only", "--json", req.Prompt}
+			}
 			return []string{"exec", "--json", req.Prompt}
 		},
 	})
@@ -197,12 +292,20 @@ func NewGemini(binaryPath string) *Adapter {
 
 // NewGeneric returns a configurable generic CLI adapter using {{prompt}} and {{workdir}} placeholders.
 func NewGeneric(id, binaryPath string, argTemplate []string, networkRequired bool) *Adapter {
+	return NewGenericWithName(id, "Generic CLI Adapter", binaryPath, argTemplate, networkRequired)
+}
+
+// NewGenericWithName creates a named generic CLI adapter.
+func NewGenericWithName(id, name, binaryPath string, argTemplate []string, networkRequired bool) *Adapter {
 	if id == "" {
 		id = "generic-cli"
 	}
+	if name == "" {
+		name = "Generic CLI Adapter"
+	}
 	return New(Spec{
 		ID:              id,
-		Name:            "Generic CLI Adapter",
+		Name:            name,
 		AdapterType:     "generic-cli",
 		DefaultBinary:   binaryPath,
 		BinaryPath:      binaryPath,

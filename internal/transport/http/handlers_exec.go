@@ -256,7 +256,14 @@ func (s *Server) ListAuditLogs(ctx context.Context, req gen.ListAuditLogsRequest
 	if req.Params.Limit != nil {
 		limit = *req.Params.Limit
 	}
-	logs, err := s.db.ListAuditLogs(ctx, ptrVal(req.Params.ProjectId), limit)
+	logs, err := s.db.ListAuditLogsFiltered(
+		ctx,
+		ptrVal(req.Params.ProjectId),
+		ptrVal(req.Params.RunId),
+		ptrVal(req.Params.Actor),
+		ptrVal(req.Params.Action),
+		limit,
+	)
 	if err != nil {
 		return nil, err
 	}

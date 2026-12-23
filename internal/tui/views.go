@@ -80,44 +80,34 @@ func (m Model) currentItems() []listItem {
 	var out []listItem
 	switch m.tab {
 	case TabProjects:
-		for _, p := range m.projects {
-			if matchesFilter(m.filter, p.Name, p.RepoPath) {
-				out = append(out, listItem{label: p.Name + " (" + p.DefaultBranch + ")", status: "ready"})
-			}
+		for _, p := range m.filteredProjects() {
+			out = append(out, listItem{label: p.Name + " (" + p.DefaultBranch + ")", status: "ready"})
 		}
 	case TabTasks:
-		for _, t := range m.tasks {
-			if matchesFilter(m.filter, t.Title, t.Key, string(t.Status)) {
-				out = append(out, listItem{label: t.Title, status: string(t.Status)})
-			}
+		for _, t := range m.filteredTasks() {
+			out = append(out, listItem{label: t.Title, status: string(t.Status)})
 		}
 	case TabApprovals:
-		for _, a := range m.approvals {
-			if matchesFilter(m.filter, a.Reason, string(a.GateType), string(a.Status)) {
-				out = append(out, listItem{label: fmt.Sprintf("[%s] %s", a.GateType, a.Reason), status: string(a.Status)})
-			}
+		for _, a := range m.filteredApprovals() {
+			out = append(out, listItem{label: fmt.Sprintf("[%s] %s", a.GateType, a.Reason), status: string(a.Status)})
 		}
 	case TabAgents:
-		for _, a := range m.agents {
+		for _, a := range m.filteredAgents() {
 			st := "offline"
-			if a.Available {
+			if a.Available && a.Healthy {
 				st = "succeeded"
+			} else if a.Available {
+				st = "interrupted"
 			}
-			if matchesFilter(m.filter, a.ID, a.Name, a.Version) {
-				out = append(out, listItem{label: a.Name + " " + a.Version, status: st})
-			}
+			out = append(out, listItem{label: a.Name + " " + a.Version, status: st})
 		}
 	case TabCapabilities:
-		for _, c := range m.capabilities {
-			if matchesFilter(m.filter, c.Name, c.Category, c.Ecosystem, string(c.TrustStatus)) {
-				out = append(out, listItem{label: fmt.Sprintf("%s/%s (%s)", c.Ecosystem, c.Name, c.Category), status: string(c.TrustStatus)})
-			}
+		for _, c := range m.filteredCapabilities() {
+			out = append(out, listItem{label: fmt.Sprintf("%s/%s (%s)", c.Ecosystem, c.Name, c.Category), status: string(c.TrustStatus)})
 		}
 	case TabAudit:
-		for _, l := range m.auditLogs {
-			if matchesFilter(m.filter, l.Actor, l.Resource, l.Action, l.Result) {
-				out = append(out, listItem{label: fmt.Sprintf("%s %s %s", l.Actor, l.Action, l.Resource), status: l.PolicyDecision})
-			}
+		for _, l := range m.filteredAuditLogs() {
+			out = append(out, listItem{label: fmt.Sprintf("%s %s %s", l.Actor, l.Action, l.Resource), status: l.PolicyDecision})
 		}
 	}
 	return out
@@ -127,39 +117,45 @@ func (m Model) currentDetail() string {
 	var b strings.Builder
 	switch m.tab {
 	case TabProjects:
-		if m.cursor < len(m.projects) {
-			p := m.projects[m.cursor]
+		items := m.filteredProjects()
+		if m.cursor < len(items) {
+			p := items[m.cursor]
 			fmt.Fprintf(&b, "Name: %s\nPath: %s\nBranch: %s\nStack: %s", p.Name, p.RepoPath, p.DefaultBranch, strings.Join(p.DetectedStack, ", "))
 		}
 	case TabTasks:
-		if m.cursor < len(m.tasks) {
-			t := m.tasks[m.cursor]
+		items := m.filteredTasks()
+		if m.cursor < len(items) {
+			t := items[m.cursor]
 			fmt.Fprintf(&b, "Title: %s\nStatus: %s\nAgent: %s\nPrompt: %s", t.Title, t.Status, t.AssignedAgentID, t.Prompt)
 		}
 		if len(m.liveEvents) > 0 {
 			fmt.Fprintf(&b, "\n\n%s:\n", tr(m.locale, "live_logs"))
-			for _, e := range m.liveEvents[:min(5, len(m.liveEvents))] {
+			for _, e := range m.liveEvents[:min(8, len(m.liveEvents))] {
 				fmt.Fprintf(&b, "#%d %s (%s)\n", e.Seq, e.Type, e.Actor)
 			}
 		}
 	case TabApprovals:
-		if m.cursor < len(m.approvals) {
-			a := m.approvals[m.cursor]
+		items := m.filteredApprovals()
+		if m.cursor < len(items) {
+			a := items[m.cursor]
 			fmt.Fprintf(&b, "Gate: %s\nRisk: %s\nStatus: %s\nReason: %s", a.GateType, a.RiskLevel, a.Status, a.Reason)
 		}
 	case TabAgents:
-		if m.cursor < len(m.agents) {
-			a := m.agents[m.cursor]
-			fmt.Fprintf(&b, "ID: %s\nAdapter: %s\nVersion: %s\nNetwork: %t\nCaps: %s", a.ID, a.AdapterType, a.Version, a.NetworkRequired, strings.Join(a.Capabilities, ", "))
+		items := m.filteredAgents()
+		if m.cursor < len(items) {
+			a := items[m.cursor]
+			fmt.Fprintf(&b, "ID: %s\nAdapter: %s\nVersion: %s\nHealthy: %t\nDetail: %s\nNetwork: %t\nCaps: %s", a.ID, a.AdapterType, a.Version, a.Healthy, a.HealthDetail, a.NetworkRequired, strings.Join(a.Capabilities, ", "))
 		}
 	case TabCapabilities:
-		if m.cursor < len(m.capabilities) {
-			c := m.capabilities[m.cursor]
+		items := m.filteredCapabilities()
+		if m.cursor < len(items) {
+			c := items[m.cursor]
 			fmt.Fprintf(&b, "Name: %s\nEcosystem: %s\nCategory: %s\nTrust: %s\nSHA-256: %s\nSource: %s", c.Name, c.Ecosystem, c.Category, c.TrustStatus, c.ContentSHA256, c.SourcePath)
 		}
 	case TabAudit:
-		if m.cursor < len(m.auditLogs) {
-			l := m.auditLogs[m.cursor]
+		items := m.filteredAuditLogs()
+		if m.cursor < len(items) {
+			l := items[m.cursor]
 			fmt.Fprintf(&b, "Actor: %s\nAction: %s\nResource: %s\nDecision: %s\nDetail: %s", l.Actor, l.Action, l.Resource, l.PolicyDecision, l.Detail)
 		}
 	}

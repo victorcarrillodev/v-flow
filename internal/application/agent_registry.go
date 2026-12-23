@@ -9,6 +9,11 @@ import (
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 )
 
+// BinaryPathConfigurable is optionally implemented by CLI adapters supporting path overrides.
+type BinaryPathConfigurable interface {
+	SetBinaryPath(path string)
+}
+
 // AgentStore persists detected agent records.
 type AgentStore interface {
 	UpsertAgent(ctx context.Context, a domain.Agent) (domain.Agent, error)
@@ -53,8 +58,18 @@ func (r *AgentRegistry) Get(id string) (domain.AgentAdapter, error) {
 	return ad, nil
 }
 
-// DetectAll runs read-only detection across all registered adapters and persists results.
+// DetectAll runs read-only detection across all registered adapters and persists results
+// while preserving each agent's stored config_json (binary_path, env_refs).
 func (r *AgentRegistry) DetectAll(ctx context.Context) ([]domain.Agent, error) {
+	existingByID := make(map[string]domain.Agent)
+	if r.store != nil {
+		if existing, err := r.store.ListAgents(ctx); err == nil {
+			for _, e := range existing {
+				existingByID[e.ID] = e
+			}
+		}
+	}
+
 	r.mu.RLock()
 	ids := append([]string(nil), r.order...)
 	r.mu.RUnlock()
@@ -65,6 +80,18 @@ func (r *AgentRegistry) DetectAll(ctx context.Context) ([]domain.Agent, error) {
 		ad, err := r.Get(id)
 		if err != nil {
 			continue
+		}
+		var savedCfg map[string]string
+		if prev, ok := existingByID[id]; ok && len(prev.Config) > 0 {
+			savedCfg = make(map[string]string, len(prev.Config))
+			for k, v := range prev.Config {
+				savedCfg[k] = v
+			}
+			if bp := savedCfg["binary_path"]; bp != "" {
+				if cfgAd, ok := ad.(BinaryPathConfigurable); ok {
+					cfgAd.SetBinaryPath(bp)
+				}
+			}
 		}
 		desc := ad.Describe()
 		det, err := ad.Detect(ctx)
@@ -86,6 +113,7 @@ func (r *AgentRegistry) DetectAll(ctx context.Context) ([]domain.Agent, error) {
 			HealthDetail:    det.Detail,
 			NetworkRequired: desc.NetworkRequired,
 			Capabilities:    desc.Capabilities,
+			Config:          savedCfg,
 			LastCheckedAt:   &now,
 		}
 		if r.store != nil {
@@ -107,6 +135,23 @@ func (r *AgentRegistry) HealthCheck(ctx context.Context, id string) (domain.Heal
 		return domain.HealthResult{}, err
 	}
 	return ad.HealthCheck(ctx)
+}
+
+// GetStoredConfig returns the persisted config map for id from SQLite.
+func (r *AgentRegistry) GetStoredConfig(ctx context.Context, id string) map[string]string {
+	if r.store == nil {
+		return nil
+	}
+	agents, err := r.store.ListAgents(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, a := range agents {
+		if a.ID == id {
+			return a.Config
+		}
+	}
+	return nil
 }
 
 // FindFallbackCandidates returns available agents supporting requiredCaps, excluding excludeIDs.

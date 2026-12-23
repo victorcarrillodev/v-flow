@@ -88,7 +88,8 @@ func (r *Registry) ScanProject(ctx context.Context, projectID, repoPath string) 
 	return summary, nil
 }
 
-// SetTrust transitions a capability's trust status and logs an immutable audit entry.
+// SetTrust transitions a capability's trust status, resolves any matching pending quarantine
+// approval, and logs an immutable audit entry.
 func (r *Registry) SetTrust(ctx context.Context, capID string, status domain.TrustStatus, actor, approvalID, note string) (domain.Capability, error) {
 	if actor == "" {
 		actor = "user:local"
@@ -96,6 +97,21 @@ func (r *Registry) SetTrust(ctx context.Context, capID string, status domain.Tru
 	updated, err := r.db.UpdateCapabilityTrust(ctx, capID, status)
 	if err != nil {
 		return domain.Capability{}, err
+	}
+	// Resolve matching pending quarantine approvals so they do not stay orphaned.
+	if pending, err := r.db.ListApprovals(ctx, string(domain.ApprovalPending)); err == nil {
+		decisionStatus := domain.ApprovalApproved
+		if status == domain.TrustBlocked {
+			decisionStatus = domain.ApprovalRejected
+		}
+		for _, app := range pending {
+			if app.GateType == domain.GateCapabilityQuarantine && app.Payload["capability_id"] == capID {
+				_, _ = r.db.DecideApproval(ctx, app.ID, decisionStatus, actor, note, string(status))
+				if approvalID == "" {
+					approvalID = app.ID
+				}
+			}
+		}
 	}
 	_, _ = r.db.InsertAuditLog(ctx, domain.AuditLog{
 		ProjectID:      updated.ProjectID,

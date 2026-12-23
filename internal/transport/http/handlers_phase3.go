@@ -92,6 +92,9 @@ func (s *Server) ListCapabilityBindings(ctx context.Context, req gen.ListCapabil
 }
 
 func (s *Server) CreateCapabilityBinding(ctx context.Context, req gen.CreateCapabilityBindingRequestObject) (gen.CreateCapabilityBindingResponseObject, error) {
+	if req.Body == nil || req.Body.TargetType == "" || req.Body.TargetId == "" {
+		return gen.CreateCapabilityBinding403JSONResponse{Code: "validation_error", Message: "target_type and target_id are required"}, nil
+	}
 	capItem, err := s.db.GetCapability(ctx, req.Id)
 	if err != nil {
 		return gen.CreateCapabilityBinding403JSONResponse{Code: "not_found", Message: err.Error()}, nil
@@ -100,7 +103,7 @@ func (s *Server) CreateCapabilityBinding(ctx context.Context, req gen.CreateCapa
 		return gen.CreateCapabilityBinding403JSONResponse{Code: "quarantined", Message: "cannot bind untrusted or quarantined capability"}, nil
 	}
 	enabled := true
-	if req.Body != nil && req.Body.Enabled != nil {
+	if req.Body.Enabled != nil {
 		enabled = *req.Body.Enabled
 	}
 	b, err := s.db.CreateCapabilityBinding(ctx, domain.CapabilityBinding{
@@ -166,6 +169,9 @@ func (s *Server) ListPolicies(ctx context.Context, _ gen.ListPoliciesRequestObje
 }
 
 func (s *Server) UpsertPolicy(ctx context.Context, req gen.UpsertPolicyRequestObject) (gen.UpsertPolicyResponseObject, error) {
+	if req.Body == nil || req.Body.Scope == "" || req.Body.Name == "" || req.Body.AutonomyMode == "" {
+		return nil, domain.ErrValidation
+	}
 	p, err := s.db.UpsertPolicy(ctx, domain.Policy{
 		ID:           ptrVal(req.Body.Id),
 		Scope:        req.Body.Scope,
@@ -177,6 +183,7 @@ func (s *Server) UpsertPolicy(ctx context.Context, req gen.UpsertPolicyRequestOb
 	if err != nil {
 		return nil, err
 	}
+	s.recordAudit(ctx, ptrVal(req.Body.TargetId), "user:local", "policy:"+p.ID, "upsert_policy", string(p.AutonomyMode), "ok", p.Name)
 	return gen.UpsertPolicy200JSONResponse{
 		Id:           p.ID,
 		Scope:        p.Scope,

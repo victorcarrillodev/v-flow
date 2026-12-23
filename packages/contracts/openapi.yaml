@@ -21,6 +21,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 
+  /api/v1/fs/directories:
+    get:
+      operationId: listDirectories
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Local directories for repository picker
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryListResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+
   /api/v1/projects:
     get:
       operationId: listProjects
@@ -90,6 +108,29 @@ paths:
         "404":
           $ref: "#/components/responses/ErrorResponse"
 
+  /api/v1/projects/{id}/config:
+    put:
+      operationId: saveProjectConfig
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveProjectConfigRequest"
+      responses:
+        "200":
+          description: Project config saved to .vflow/config.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveProjectConfigResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
   /api/v1/agents:
     get:
       operationId: listAgents
@@ -129,6 +170,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/AgentHealthResponse"
         "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/agents/{id}/config:
+    put:
+      operationId: updateAgentConfig
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentConfigRequest"
+      responses:
+        "200":
+          description: Updated agent configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/agents/generic:
+    post:
+      operationId: createGenericAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGenericAgentRequest"
+      responses:
+        "201":
+          description: Generic CLI agent registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
           $ref: "#/components/responses/ErrorResponse"
 
   /api/v1/capabilities:
@@ -356,6 +439,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Execution"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /api/v1/executions/{id}/resume:
+    post:
+      operationId: resumeExecution
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      responses:
+        "202":
+          description: Execution resumed from checkpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
         "404":
           $ref: "#/components/responses/ErrorResponse"
 
@@ -633,6 +733,18 @@ paths:
           in: query
           schema:
             type: string
+        - name: run_id
+          in: query
+          schema:
+            type: string
+        - name: actor
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
         - name: limit
           in: query
           schema:
@@ -738,6 +850,65 @@ components:
         capabilities:
           type: array
           items: { type: string }
+        config:
+          type: object
+          additionalProperties: { type: string }
+
+    UpdateAgentConfigRequest:
+      type: object
+      properties:
+        binary_path: { type: string }
+        env_refs:
+          type: object
+          additionalProperties: { type: string }
+
+    CreateGenericAgentRequest:
+      type: object
+      required: [id, name, binary_path]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        binary_path: { type: string }
+        arg_template:
+          type: array
+          items: { type: string }
+        network_required: { type: boolean }
+        env_refs:
+          type: object
+          additionalProperties: { type: string }
+
+    DirectoryEntry:
+      type: object
+      required: [name, path, is_git_repo]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        is_git_repo: { type: boolean }
+
+    DirectoryListResponse:
+      type: object
+      required: [current_path, parent_path, entries]
+      properties:
+        current_path: { type: string }
+        parent_path: { type: string }
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/DirectoryEntry"
+
+    SaveProjectConfigRequest:
+      type: object
+      required: [yaml_content]
+      properties:
+        yaml_content: { type: string }
+
+    SaveProjectConfigResponse:
+      type: object
+      required: [project_id, path, saved]
+      properties:
+        project_id: { type: string }
+        path: { type: string }
+        saved: { type: boolean }
 
     AgentHealthResponse:
       type: object

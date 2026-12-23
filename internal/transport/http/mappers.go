@@ -45,6 +45,11 @@ func toAPIProject(p domain.Project) gen.Project {
 
 func toAPIAgent(a domain.Agent) gen.Agent {
 	caps := a.Capabilities
+	var cfg *map[string]string
+	if len(a.Config) > 0 {
+		c := a.Config
+		cfg = &c
+	}
 	return gen.Agent{
 		Id:              a.ID,
 		Name:            a.Name,
@@ -56,6 +61,7 @@ func toAPIAgent(a domain.Agent) gen.Agent {
 		HealthDetail:    optStr(a.HealthDetail),
 		NetworkRequired: a.NetworkRequired,
 		Capabilities:    &caps,
+		Config:          cfg,
 	}
 }
 

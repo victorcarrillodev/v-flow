@@ -103,16 +103,17 @@ func (e UpsertPolicyRequestAutonomyMode) Valid() bool {
 
 // Agent defines model for Agent.
 type Agent struct {
-	AdapterType     string    `json:"adapter_type"`
-	Available       bool      `json:"available"`
-	BinaryPath      *string   `json:"binary_path,omitempty"`
-	Capabilities    *[]string `json:"capabilities,omitempty"`
-	HealthDetail    *string   `json:"health_detail,omitempty"`
-	Healthy         bool      `json:"healthy"`
-	Id              string    `json:"id"`
-	Name            string    `json:"name"`
-	NetworkRequired bool      `json:"network_required"`
-	Version         *string   `json:"version,omitempty"`
+	AdapterType     string             `json:"adapter_type"`
+	Available       bool               `json:"available"`
+	BinaryPath      *string            `json:"binary_path,omitempty"`
+	Capabilities    *[]string          `json:"capabilities,omitempty"`
+	Config          *map[string]string `json:"config,omitempty"`
+	HealthDetail    *string            `json:"health_detail,omitempty"`
+	Healthy         bool               `json:"healthy"`
+	Id              string             `json:"id"`
+	Name            string             `json:"name"`
+	NetworkRequired bool               `json:"network_required"`
+	Version         *string            `json:"version,omitempty"`
 }
 
 // AgentHealthResponse defines model for AgentHealthResponse.
@@ -187,6 +188,16 @@ type CreateCapabilityBindingRequest struct {
 	TargetType string `json:"target_type"`
 }
 
+// CreateGenericAgentRequest defines model for CreateGenericAgentRequest.
+type CreateGenericAgentRequest struct {
+	ArgTemplate     *[]string          `json:"arg_template,omitempty"`
+	BinaryPath      string             `json:"binary_path"`
+	EnvRefs         *map[string]string `json:"env_refs,omitempty"`
+	Id              string             `json:"id"`
+	Name            string             `json:"name"`
+	NetworkRequired *bool              `json:"network_required,omitempty"`
+}
+
 // CreateProjectRequest defines model for CreateProjectRequest.
 type CreateProjectRequest struct {
 	DefaultBranch *string `json:"default_branch,omitempty"`
@@ -243,6 +254,20 @@ type DiffReport struct {
 	Files        []DiffFileStat `json:"files"`
 	Patch        string         `json:"patch"`
 	WorktreePath string         `json:"worktree_path"`
+}
+
+// DirectoryEntry defines model for DirectoryEntry.
+type DirectoryEntry struct {
+	IsGitRepo bool   `json:"is_git_repo"`
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+}
+
+// DirectoryListResponse defines model for DirectoryListResponse.
+type DirectoryListResponse struct {
+	CurrentPath string           `json:"current_path"`
+	Entries     []DirectoryEntry `json:"entries"`
+	ParentPath  string           `json:"parent_path"`
 }
 
 // DiscoveryScanRequest defines model for DiscoveryScanRequest.
@@ -367,6 +392,18 @@ type RunWorkflowRequest struct {
 	Variables *map[string]string `json:"variables,omitempty"`
 }
 
+// SaveProjectConfigRequest defines model for SaveProjectConfigRequest.
+type SaveProjectConfigRequest struct {
+	YamlContent string `json:"yaml_content"`
+}
+
+// SaveProjectConfigResponse defines model for SaveProjectConfigResponse.
+type SaveProjectConfigResponse struct {
+	Path      string `json:"path"`
+	ProjectId string `json:"project_id"`
+	Saved     bool   `json:"saved"`
+}
+
 // Task defines model for Task.
 type Task struct {
 	AssignedAgentId *string   `json:"assigned_agent_id,omitempty"`
@@ -395,6 +432,12 @@ type TrustCapabilityRequest struct {
 
 // TrustCapabilityRequestTrustStatus defines model for TrustCapabilityRequest.TrustStatus.
 type TrustCapabilityRequestTrustStatus string
+
+// UpdateAgentConfigRequest defines model for UpdateAgentConfigRequest.
+type UpdateAgentConfigRequest struct {
+	BinaryPath *string            `json:"binary_path,omitempty"`
+	EnvRefs    *map[string]string `json:"env_refs,omitempty"`
+}
 
 // UpsertPolicyRequest defines model for UpsertPolicyRequest.
 type UpsertPolicyRequest struct {
@@ -464,6 +507,9 @@ type ListApprovalsParams struct {
 // ListAuditLogsParams defines parameters for ListAuditLogs.
 type ListAuditLogsParams struct {
 	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
+	RunId     *string `form:"run_id,omitempty" json:"run_id,omitempty"`
+	Actor     *string `form:"actor,omitempty" json:"actor,omitempty"`
+	Action    *string `form:"action,omitempty" json:"action,omitempty"`
 	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -475,6 +521,11 @@ type ListCapabilitiesParams struct {
 // ListExecutionsParams defines parameters for ListExecutions.
 type ListExecutionsParams struct {
 	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
+}
+
+// ListDirectoriesParams defines parameters for ListDirectories.
+type ListDirectoriesParams struct {
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
 }
 
 // ListRunsParams defines parameters for ListRuns.
@@ -494,6 +545,12 @@ type ListWorkflowsParams struct {
 	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
+// CreateGenericAgentJSONRequestBody defines body for CreateGenericAgent for application/json ContentType.
+type CreateGenericAgentJSONRequestBody = CreateGenericAgentRequest
+
+// UpdateAgentConfigJSONRequestBody defines body for UpdateAgentConfig for application/json ContentType.
+type UpdateAgentConfigJSONRequestBody = UpdateAgentConfigRequest
+
 // DecideApprovalJSONRequestBody defines body for DecideApproval for application/json ContentType.
 type DecideApprovalJSONRequestBody = DecideApprovalRequest
 
@@ -511,6 +568,9 @@ type UpsertPolicyJSONRequestBody = UpsertPolicyRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectRequest
+
+// SaveProjectConfigJSONRequestBody defines body for SaveProjectConfig for application/json ContentType.
+type SaveProjectConfigJSONRequestBody = SaveProjectConfigRequest
 
 // IntegrateRunJSONRequestBody defines body for IntegrateRun for application/json ContentType.
 type IntegrateRunJSONRequestBody = IntegrateRunRequest
@@ -535,6 +595,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/agents/detect)
 	DetectAgents(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/agents/generic)
+	CreateGenericAgent(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/agents/{id}/config)
+	UpdateAgentConfig(w http.ResponseWriter, r *http.Request, id IDParam)
 
 	// (POST /api/v1/agents/{id}/health)
 	CheckAgentHealth(w http.ResponseWriter, r *http.Request, id IDParam)
@@ -572,6 +638,12 @@ type ServerInterface interface {
 	// (POST /api/v1/executions/{id}/cancel)
 	CancelExecution(w http.ResponseWriter, r *http.Request, id IDParam)
 
+	// (POST /api/v1/executions/{id}/resume)
+	ResumeExecution(w http.ResponseWriter, r *http.Request, id IDParam)
+
+	// (GET /api/v1/fs/directories)
+	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
+
 	// (GET /api/v1/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 
@@ -592,6 +664,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{id})
 	GetProject(w http.ResponseWriter, r *http.Request, id IDParam)
+
+	// (PUT /api/v1/projects/{id}/config)
+	SaveProjectConfig(w http.ResponseWriter, r *http.Request, id IDParam)
 
 	// (GET /api/v1/projects/{id}/status)
 	GetProjectStatus(w http.ResponseWriter, r *http.Request, id IDParam)
@@ -673,6 +748,46 @@ func (siw *ServerInterfaceWrapper) DetectAgents(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DetectAgents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGenericAgent operation middleware
+func (siw *ServerInterfaceWrapper) CreateGenericAgent(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGenericAgent(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAgentConfig operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAgentConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAgentConfig(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -785,6 +900,45 @@ func (siw *ServerInterfaceWrapper) ListAuditLogs(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "run_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "run_id", r.URL.Query(), &params.RunId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "run_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "run_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor", r.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
 		}
 		return
 	}
@@ -1023,6 +1177,65 @@ func (siw *ServerInterfaceWrapper) CancelExecution(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ResumeExecution operation middleware
+func (siw *ServerInterfaceWrapper) ResumeExecution(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumeExecution(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDirectories operation middleware
+func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDirectoriesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDirectories(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -1136,6 +1349,32 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveProjectConfig operation middleware
+func (siw *ServerInterfaceWrapper) SaveProjectConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveProjectConfig(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1731,14 +1970,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/fs/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects", wrapper.ListProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/projects/{id}", wrapper.DeleteProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{id}/status", wrapper.GetProjectStatus)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/projects/{id}/config", wrapper.SaveProjectConfig)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents", wrapper.ListAgents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/agents/detect", wrapper.DetectAgents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/agents/{id}/health", wrapper.CheckAgentHealth)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/agents/{id}/config", wrapper.UpdateAgentConfig)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/agents/generic", wrapper.CreateGenericAgent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities", wrapper.ListCapabilities)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities/{id}/trust", wrapper.TrustCapability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities/{id}/bindings", wrapper.ListCapabilityBindings)
@@ -1752,6 +1995,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/executions", wrapper.ListExecutions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/executions/{id}", wrapper.GetExecution)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/executions/{id}/cancel", wrapper.CancelExecution)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/executions/{id}/resume", wrapper.ResumeExecution)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tasks/{id}", wrapper.GetTask)
@@ -1812,6 +2056,93 @@ func (response DetectAgents200JSONResponse) VisitDetectAgentsResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGenericAgentRequestObject struct {
+	Body *CreateGenericAgentJSONRequestBody
+}
+
+type CreateGenericAgentResponseObject interface {
+	VisitCreateGenericAgentResponse(w http.ResponseWriter) error
+}
+
+type CreateGenericAgent201JSONResponse Agent
+
+func (response CreateGenericAgent201JSONResponse) VisitCreateGenericAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGenericAgent400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response CreateGenericAgent400JSONResponse) VisitCreateGenericAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAgentConfigRequestObject struct {
+	Id   IDParam `json:"id"`
+	Body *UpdateAgentConfigJSONRequestBody
+}
+
+type UpdateAgentConfigResponseObject interface {
+	VisitUpdateAgentConfigResponse(w http.ResponseWriter) error
+}
+
+type UpdateAgentConfig200JSONResponse Agent
+
+func (response UpdateAgentConfig200JSONResponse) VisitUpdateAgentConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAgentConfig400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response UpdateAgentConfig400JSONResponse) VisitUpdateAgentConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAgentConfig404JSONResponse ErrorResponse
+
+func (response UpdateAgentConfig404JSONResponse) VisitUpdateAgentConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2195,6 +2526,92 @@ func (response CancelExecution404JSONResponse) VisitCancelExecutionResponse(w ht
 	return err
 }
 
+type ResumeExecutionRequestObject struct {
+	Id IDParam `json:"id"`
+}
+
+type ResumeExecutionResponseObject interface {
+	VisitResumeExecutionResponse(w http.ResponseWriter) error
+}
+
+type ResumeExecution202JSONResponse Execution
+
+func (response ResumeExecution202JSONResponse) VisitResumeExecutionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeExecution400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response ResumeExecution400JSONResponse) VisitResumeExecutionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeExecution404JSONResponse ErrorResponse
+
+func (response ResumeExecution404JSONResponse) VisitResumeExecutionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectoriesRequestObject struct {
+	Params ListDirectoriesParams
+}
+
+type ListDirectoriesResponseObject interface {
+	VisitListDirectoriesResponse(w http.ResponseWriter) error
+}
+
+type ListDirectories200JSONResponse DirectoryListResponse
+
+func (response ListDirectories200JSONResponse) VisitListDirectoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectories400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response ListDirectories400JSONResponse) VisitListDirectoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -2374,6 +2791,57 @@ func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.Respons
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProjectConfigRequestObject struct {
+	Id   IDParam `json:"id"`
+	Body *SaveProjectConfigJSONRequestBody
+}
+
+type SaveProjectConfigResponseObject interface {
+	VisitSaveProjectConfigResponse(w http.ResponseWriter) error
+}
+
+type SaveProjectConfig200JSONResponse SaveProjectConfigResponse
+
+func (response SaveProjectConfig200JSONResponse) VisitSaveProjectConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProjectConfig400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response SaveProjectConfig400JSONResponse) VisitSaveProjectConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProjectConfig404JSONResponse ErrorResponse
+
+func (response SaveProjectConfig404JSONResponse) VisitSaveProjectConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -3006,6 +3474,12 @@ type StrictServerInterface interface {
 	// (POST /api/v1/agents/detect)
 	DetectAgents(ctx context.Context, request DetectAgentsRequestObject) (DetectAgentsResponseObject, error)
 
+	// (POST /api/v1/agents/generic)
+	CreateGenericAgent(ctx context.Context, request CreateGenericAgentRequestObject) (CreateGenericAgentResponseObject, error)
+
+	// (PUT /api/v1/agents/{id}/config)
+	UpdateAgentConfig(ctx context.Context, request UpdateAgentConfigRequestObject) (UpdateAgentConfigResponseObject, error)
+
 	// (POST /api/v1/agents/{id}/health)
 	CheckAgentHealth(ctx context.Context, request CheckAgentHealthRequestObject) (CheckAgentHealthResponseObject, error)
 
@@ -3042,6 +3516,12 @@ type StrictServerInterface interface {
 	// (POST /api/v1/executions/{id}/cancel)
 	CancelExecution(ctx context.Context, request CancelExecutionRequestObject) (CancelExecutionResponseObject, error)
 
+	// (POST /api/v1/executions/{id}/resume)
+	ResumeExecution(ctx context.Context, request ResumeExecutionRequestObject) (ResumeExecutionResponseObject, error)
+
+	// (GET /api/v1/fs/directories)
+	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
+
 	// (GET /api/v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 
@@ -3062,6 +3542,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/projects/{id})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+
+	// (PUT /api/v1/projects/{id}/config)
+	SaveProjectConfig(ctx context.Context, request SaveProjectConfigRequestObject) (SaveProjectConfigResponseObject, error)
 
 	// (GET /api/v1/projects/{id}/status)
 	GetProjectStatus(ctx context.Context, request GetProjectStatusRequestObject) (GetProjectStatusResponseObject, error)
@@ -3198,6 +3681,70 @@ func (sh *strictHandler) DetectAgents(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DetectAgentsResponseObject); ok {
 		if err := validResponse.VisitDetectAgentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGenericAgent operation middleware
+func (sh *strictHandler) CreateGenericAgent(w http.ResponseWriter, r *http.Request) {
+	var request CreateGenericAgentRequestObject
+
+	var body CreateGenericAgentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateGenericAgent(ctx, request.(CreateGenericAgentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGenericAgent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGenericAgentResponseObject); ok {
+		if err := validResponse.VisitCreateGenericAgentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAgentConfig operation middleware
+func (sh *strictHandler) UpdateAgentConfig(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request UpdateAgentConfigRequestObject
+
+	request.Id = id
+
+	var body UpdateAgentConfigJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAgentConfig(ctx, request.(UpdateAgentConfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAgentConfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAgentConfigResponseObject); ok {
+		if err := validResponse.VisitUpdateAgentConfigResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3543,6 +4090,58 @@ func (sh *strictHandler) CancelExecution(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ResumeExecution operation middleware
+func (sh *strictHandler) ResumeExecution(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request ResumeExecutionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResumeExecution(ctx, request.(ResumeExecutionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResumeExecution")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResumeExecutionResponseObject); ok {
+		if err := validResponse.VisitResumeExecutionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDirectories operation middleware
+func (sh *strictHandler) ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams) {
+	var request ListDirectoriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDirectories(ctx, request.(ListDirectoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDirectories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDirectoriesResponseObject); ok {
+		if err := validResponse.VisitListDirectoriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -3722,6 +4321,39 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id I
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
 		if err := validResponse.VisitGetProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveProjectConfig operation middleware
+func (sh *strictHandler) SaveProjectConfig(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request SaveProjectConfigRequestObject
+
+	request.Id = id
+
+	var body SaveProjectConfigJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveProjectConfig(ctx, request.(SaveProjectConfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveProjectConfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveProjectConfigResponseObject); ok {
+		if err := validResponse.VisitSaveProjectConfigResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -48,6 +48,27 @@ func DetectStack(repoPath string) []string {
 	return stack
 }
 
+// LoadProjectChecks reads verification commands declared in <repoOrWorktree>/.vflow/config.yaml.
+// Returns nil, nil when no config file exists.
+func LoadProjectChecks(repoOrWorktreePath string) ([]CheckSpec, error) {
+	if repoOrWorktreePath == "" {
+		return nil, nil
+	}
+	cfgPath := filepath.Join(filepath.Clean(repoOrWorktreePath), ".vflow", "config.yaml")
+	data, err := os.ReadFile(cfgPath) //nolint:gosec // Explicitly reads project .vflow/config.yaml.
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var cfg ProjectConfigDraft
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return cfg.Verification.Commands, nil
+}
+
 // GenerateConfigDraftYAML returns an editable .vflow/config.yaml draft matching the detected stack.
 func GenerateConfigDraftYAML(repoPath string) (string, []string, error) {
 	stack := DetectStack(repoPath)

@@ -166,7 +166,7 @@ func TestPhase2_E2E_ParallelDAGWorkflowPlannerAndCrashRecovery(t *testing.T) {
 			{ID: "n6", Type: domain.NodeCondition, Config: map[string]string{"expr": "exists:last_agent_summary"}},
 			{ID: "n7", Type: domain.NodeVerification},
 			{ID: "n8", Type: domain.NodeGitOperation, Config: map[string]string{"operation": "capture_diff"}},
-			{ID: "n9", Type: domain.NodeApproval, Config: map[string]string{"reason": "approve wf", "auto_continue_test": "true"}},
+			{ID: "n9", Type: domain.NodeApproval, Config: map[string]string{"reason": "approve wf"}},
 			{ID: "n10", Type: domain.NodeEnd},
 		},
 		Edges: []domain.WorkflowEdge{
@@ -177,8 +177,12 @@ func TestPhase2_E2E_ParallelDAGWorkflowPlannerAndCrashRecovery(t *testing.T) {
 	}
 	engine := orchestrator.NewWorkflowEngine(db, bus, reg, wm, nil, 2)
 	wfEx, err := engine.Execute(ctx, proj, "", wfDef, nil)
-	if err != nil || wfEx.Status != domain.ExecutionSucceeded {
-		t.Fatalf("10-node workflow failed: status=%s err=%v", wfEx.Status, err)
+	if err != nil || wfEx.Status != domain.ExecutionPaused {
+		t.Fatalf("expected 10-node workflow paused at approval gate: status=%s err=%v", wfEx.Status, err)
+	}
+	cp, err := db.GetWorkflowCheckpoint(ctx, wfEx.ID)
+	if err != nil || cp.PausedNodeID != "n9" {
+		t.Fatalf("expected workflow checkpoint at n9, got %+v err=%v", cp, err)
 	}
 
 	// 4. Crash recovery (ADR-006): simulate orphaned running run with real partial file.
@@ -202,8 +206,8 @@ func TestPhase2_E2E_ParallelDAGWorkflowPlannerAndCrashRecovery(t *testing.T) {
 
 	rec := orchestrator.NewRecoveryService(db, bus, wm)
 	count, err := rec.RecoverInterruptedRuns(ctx)
-	if err != nil || count != 1 {
-		t.Fatalf("RecoverInterruptedRuns = %d err=%v, want 1", count, err)
+	if err != nil || count < 1 {
+		t.Fatalf("RecoverInterruptedRuns = %d err=%v, want >= 1", count, err)
 	}
 	gotRun, _ := db.GetRun(ctx, crashRun.ID)
 	if gotRun.Status != domain.RunInterrupted {

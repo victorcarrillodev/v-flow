@@ -1,17 +1,15 @@
 package verification
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
+	"github.com/victorcarrillodev/v-flow/internal/security"
 )
 
 // Engine runs deterministic verification checks across the 7 standard levels
@@ -19,16 +17,37 @@ import (
 type Engine struct {
 	artifacts domain.ArtifactStore
 	checks    []CheckSpec
+	sandbox   security.ExecutionSandbox
+	redactor  domain.SecretRedactor
 }
 
-// NewEngine creates a VerificationEngine. If checks is empty, a diff_review check runs.
+// NewEngine creates a VerificationEngine. If checks is empty, it loads .vflow/config.yaml
+// from the worktree before falling back to diff_review.
 func NewEngine(artifacts domain.ArtifactStore, checks []CheckSpec) *Engine {
 	return &Engine{artifacts: artifacts, checks: checks}
 }
 
-// Verify runs configured checks inside ws.WorktreePath (or returns a diff_review check).
+// SetSecurity configures sandboxed execution and secret redaction for verification commands.
+func (e *Engine) SetSecurity(sandbox security.ExecutionSandbox, redactor domain.SecretRedactor) {
+	e.sandbox = sandbox
+	e.redactor = redactor
+}
+
+// Verify runs configured checks inside ws.WorktreePath (or falls back to diff_review).
 func (e *Engine) Verify(ctx context.Context, task domain.Task, ws domain.Workspace, diff domain.DiffReport) (domain.VerificationReport, error) {
 	specs := e.checks
+	if len(specs) == 0 {
+		for _, candidate := range []string{ws.WorktreePath, ws.RepoPath} {
+			if candidate == "" {
+				continue
+			}
+			loaded, err := LoadProjectChecks(candidate)
+			if err == nil && len(loaded) > 0 {
+				specs = loaded
+				break
+			}
+		}
+	}
 	if len(specs) == 0 {
 		specs = []CheckSpec{{Level: "diff_review", Name: "diff-review", Command: "git status --short", Required: true}}
 	}
@@ -46,23 +65,27 @@ func (e *Engine) Verify(ctx context.Context, task domain.Task, ws domain.Workspa
 		if sp.Level == "diff_review" && ws.WorktreePath == "" {
 			summary = fmt.Sprintf("%d file(s) changed", len(diff.Files))
 		} else {
-			cmdCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			cmd := exec.CommandContext(cmdCtx, "/bin/sh", "-c", sp.Command) //nolint:gosec // Explicit verification check from .vflow/config.yaml.
-			cmd.Dir = ws.WorktreePath
-			var out bytes.Buffer
-			cmd.Stdout = &out
-			cmd.Stderr = &out
-			err := cmd.Run()
-			cancel()
-			summary = strings.TrimSpace(out.String())
+			sb := e.sandbox
+			if sb == nil {
+				sb = security.NewWorktreeProcessSandbox(ws.WorktreePath)
+			}
+			res, err := sb.Run(ctx, security.SandboxRequest{
+				WorkDir: ws.WorktreePath,
+				Binary:  "/bin/sh",
+				Args:    []string{"-c", sp.Command},
+				Timeout: 2 * time.Minute,
+			})
+			combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+			if e.redactor != nil {
+				combined = e.redactor.Redact(combined)
+			}
+			summary = combined
 			if len(summary) > 400 {
 				summary = summary[:400] + "...(truncated)"
 			}
 			if err != nil {
-				var ee *exec.ExitError
-				if errors.As(err, &ee) {
-					exitCode = ee.ExitCode()
-				} else {
+				exitCode = res.ExitCode
+				if exitCode == 0 {
 					exitCode = -1
 				}
 			}
@@ -110,7 +133,11 @@ func (e *Engine) Verify(ctx context.Context, task domain.Task, ws domain.Workspa
 	}
 
 	if e.artifacts != nil && ws.RunID != "" {
-		_, sha, err := e.artifacts.Save(ctx, task.ProjectID, ws.RunID, "verification.log", []byte(logBuf.String()))
+		logBytes := logBuf.String()
+		if e.redactor != nil {
+			logBytes = e.redactor.Redact(logBytes)
+		}
+		_, sha, err := e.artifacts.Save(ctx, task.ProjectID, ws.RunID, "verification.log", []byte(logBytes))
 		if err == nil {
 			rep.ArtifactSHA = sha
 		}

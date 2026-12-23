@@ -54,6 +54,7 @@ func NewRootCommand(info BuildInfo) *cobra.Command {
 		newAgentsCommand(opts),
 		newCapabilitiesCommand(opts),
 		newTaskCommand(opts),
+		newRunCommand(opts),
 		newWorkflowCommand(opts),
 		newExecutionCommand(opts),
 		newApprovalCommand(opts),

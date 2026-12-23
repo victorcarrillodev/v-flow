@@ -22,6 +22,7 @@ type Manager struct {
 	worktreesDir string
 	store        Store
 	artifacts    domain.ArtifactStore
+	redactor     domain.SecretRedactor
 }
 
 // NewManager creates a WorkspaceManager rooted at worktreesDir.
@@ -31,6 +32,11 @@ func NewManager(worktreesDir string, store Store, artifacts domain.ArtifactStore
 		store:        store,
 		artifacts:    artifacts,
 	}
+}
+
+// SetRedactor configures secret redaction for captured diffs before artifact persistence.
+func (m *Manager) SetRedactor(redactor domain.SecretRedactor) {
+	m.redactor = redactor
 }
 
 // InspectRepo reads the current Git branch, HEAD commit, and dirty status without modifying the repo.
@@ -118,7 +124,7 @@ func (m *Manager) CreateWorktree(ctx context.Context, req domain.CreateWorktreeR
 
 // CaptureDiff stages nothing permanently; it computes tracked + untracked unified diffs and stores the patch artifact.
 func (m *Manager) CaptureDiff(ctx context.Context, ws domain.Workspace) (domain.DiffReport, error) {
-	statusOut, err := runGit(ctx, ws.WorktreePath, "status", "--porcelain=v1")
+	statusOut, err := runGit(ctx, ws.WorktreePath, "status", "--porcelain=v1", "-uall")
 	if err != nil {
 		return domain.DiffReport{}, fmt.Errorf("worktree status: %w", err)
 	}
@@ -138,7 +144,12 @@ func (m *Manager) CaptureDiff(ctx context.Context, ws domain.Workspace) (domain.
 		if strings.HasPrefix(line, "?? ") {
 			rel := strings.TrimSpace(strings.TrimPrefix(line, "?? "))
 			if !seen[rel] {
-				content, readErr := os.ReadFile(filepath.Join(ws.WorktreePath, filepath.FromSlash(rel))) //nolint:gosec // Bounded inside worktree.
+				full := filepath.Join(ws.WorktreePath, filepath.FromSlash(rel))
+				info, statErr := os.Stat(full)
+				if statErr != nil || info.IsDir() {
+					continue
+				}
+				content, readErr := os.ReadFile(full) //nolint:gosec // Bounded inside worktree.
 				addLines := 0
 				if readErr == nil {
 					addLines = strings.Count(string(content), "\n")
@@ -156,6 +167,9 @@ func (m *Manager) CaptureDiff(ctx context.Context, ws domain.Workspace) (domain.
 	}
 
 	patch := patchBuilder.String()
+	if m.redactor != nil {
+		patch = m.redactor.Redact(patch)
+	}
 	report := domain.DiffReport{
 		WorktreePath: ws.WorktreePath,
 		BranchName:   ws.BranchName,
@@ -191,15 +205,36 @@ func (m *Manager) Integrate(ctx context.Context, req domain.IntegrateRequest) (d
 		if app.Status != domain.ApprovalApproved {
 			return domain.IntegrationResult{}, fmt.Errorf("%w: approval %s status is %s", domain.ErrApprovalRequired, req.ApprovalID, app.Status)
 		}
+		if app.GateType != domain.GateIntegration {
+			return domain.IntegrationResult{}, fmt.Errorf("%w: approval %s gate_type is %s, expected integration", domain.ErrApprovalRequired, req.ApprovalID, app.GateType)
+		}
+		if app.ProjectID != "" && req.Workspace.ProjectID != "" && app.ProjectID != req.Workspace.ProjectID {
+			return domain.IntegrationResult{}, fmt.Errorf("%w: approval %s belongs to a different project", domain.ErrApprovalRequired, req.ApprovalID)
+		}
+		if app.RunID != "" && req.Workspace.RunID != "" && app.RunID != req.Workspace.RunID {
+			return domain.IntegrationResult{}, fmt.Errorf("%w: approval %s belongs to a different run", domain.ErrApprovalRequired, req.ApprovalID)
+		}
 	}
 
+	info, err := m.InspectRepo(ctx, req.Workspace.RepoPath)
+	if err != nil {
+		return domain.IntegrationResult{}, err
+	}
 	target := req.TargetBranch
 	if target == "" {
-		info, err := m.InspectRepo(ctx, req.Workspace.RepoPath)
-		if err != nil {
-			return domain.IntegrationResult{}, err
-		}
 		target = info.Branch
+	}
+
+	// Never mutate a dirty main repository working tree during integration (Constitution P5).
+	if req.Mode != domain.IntegratePRBranch {
+		if info.IsDirty {
+			return domain.IntegrationResult{}, fmt.Errorf("%w: main repo has %d uncommitted change(s); clean or stash before integrating", domain.ErrDirtyWorkingTree, len(info.DirtyFiles))
+		}
+		if target != info.Branch {
+			if _, err := runGit(ctx, req.Workspace.RepoPath, "checkout", target); err != nil {
+				return domain.IntegrationResult{}, fmt.Errorf("checkout target branch %s: %w", target, err)
+			}
+		}
 	}
 
 	// Ensure worktree changes are committed on the isolated branch when needed.
@@ -211,8 +246,15 @@ func (m *Manager) Integrate(ctx context.Context, req domain.IntegrateRequest) (d
 		return domain.IntegrationResult{}, err
 	}
 
+	markIntegrated := func(status string) {
+		if m.store != nil && req.Workspace.ID != "" {
+			_ = m.store.UpdateWorkspaceStatus(ctx, req.Workspace.ID, status, req.Workspace.FilesChanged)
+		}
+	}
+
 	switch req.Mode {
 	case domain.IntegratePRBranch:
+		markIntegrated("pr_ready")
 		return domain.IntegrationResult{
 			Mode:       domain.IntegratePRBranch,
 			BranchName: req.Workspace.BranchName,
@@ -224,6 +266,7 @@ func (m *Manager) Integrate(ctx context.Context, req domain.IntegrateRequest) (d
 		if _, err := runGit(ctx, req.Workspace.RepoPath, "merge", "--no-ff", "-m", commitMsg, req.Workspace.BranchName); err != nil {
 			return domain.IntegrationResult{}, err
 		}
+		markIntegrated("integrated")
 		sha, _ := runGit(ctx, req.Workspace.RepoPath, "rev-parse", "HEAD")
 		return domain.IntegrationResult{
 			Mode:       domain.IntegrateMerge,
@@ -246,6 +289,7 @@ func (m *Manager) Integrate(ctx context.Context, req domain.IntegrateRequest) (d
 		if _, err := runGit(ctx, req.Workspace.RepoPath, args...); err != nil {
 			return domain.IntegrationResult{}, err
 		}
+		markIntegrated("integrated")
 		sha, _ := runGit(ctx, req.Workspace.RepoPath, "rev-parse", "HEAD")
 		return domain.IntegrationResult{
 			Mode:       domain.IntegrateCherryPick,
@@ -274,6 +318,7 @@ func (m *Manager) Integrate(ctx context.Context, req domain.IntegrateRequest) (d
 		if _, err := runGit(ctx, req.Workspace.RepoPath, "apply", patchFile); err != nil {
 			return domain.IntegrationResult{}, err
 		}
+		markIntegrated("integrated")
 		return domain.IntegrationResult{
 			Mode:       domain.IntegratePatch,
 			BranchName: req.Workspace.BranchName,

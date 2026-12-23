@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ActionButton, Panel, StatusBadge, t } from "@vflow/ui";
+import {
+	ActionButton,
+	Panel,
+	StatusBadge,
+	TextArea,
+	TextInput,
+	t,
+	toast,
+	tStatus,
+} from "@vflow/ui";
 import {
 	computeAutoLayout,
 	NODE_CATALOG,
@@ -18,44 +27,15 @@ import {
 	Background,
 	type Connection,
 	Controls,
-	Handle,
 	MiniMap,
 	type Node,
-	type NodeProps,
-	Position,
 	ReactFlow,
 	useEdgesState,
 	useNodesState,
 } from "@xyflow/react";
-import { useCallback, useMemo, useState } from "react";
+import { type DragEvent, useCallback, useMemo, useRef, useState } from "react";
+import { VFlowNodeCard, WorkflowInspector } from "../components/WorkflowPanels.js";
 import { apiClient, useAppStore } from "../store/appStore.js";
-
-function VFlowNodeCard({ data, selected }: NodeProps<Node<RFNodeData>>) {
-	const meta = NODE_CATALOG.find((c) => c.type === data.nodeType);
-	const accent = meta?.colorVar ?? "var(--vf-accent)";
-	return (
-		<div
-			className="min-w-44 rounded-md px-3 py-2 shadow"
-			style={{
-				background: "var(--vf-surface-elevated)",
-				border: `1.5px solid ${selected ? "var(--vf-accent)" : accent}`,
-				color: "var(--vf-text)",
-			}}
-		>
-			<Handle type="target" position={Position.Left} />
-			<div className="vf-mono text-[10px] font-semibold" style={{ color: accent }}>
-				{data.nodeType}
-			</div>
-			<div className="mt-0.5 text-xs font-medium">{data.label}</div>
-			{data.runStatus && (
-				<div className="mt-1">
-					<StatusBadge status={data.runStatus} />
-				</div>
-			)}
-			<Handle type="source" position={Position.Right} />
-		</div>
-	);
-}
 
 const DEFAULT_WORKFLOW: WorkflowSchema = {
 	schema_version: "1.0",
@@ -75,7 +55,7 @@ const DEFAULT_WORKFLOW: WorkflowSchema = {
 
 export function WorkflowsView() {
 	const qc = useQueryClient();
-	const { locale, selectedProjectId } = useAppStore();
+	const { locale, theme, selectedProjectId, liveEvents, openApprovalDrawer } = useAppStore();
 	const initial = useMemo(() => workflowToReactFlow(DEFAULT_WORKFLOW), []);
 	const [nodes, setNodes, onNodesChange] = useNodesState<Node<RFNodeData>>(
 		initial.nodes as Node<RFNodeData>[],
@@ -83,24 +63,54 @@ export function WorkflowsView() {
 	const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>(initial.edges);
 	const [wfName, setWfName] = useState(DEFAULT_WORKFLOW.name);
 	const [selectedNodeId, setSelectedNodeId] = useState<string>("n1");
+	const [selectedEdgeId, setSelectedEdgeId] = useState<string>("");
 	const [showYAML, setShowYAML] = useState(false);
 	const [yamlText, setYamlText] = useState(() => serializeWorkflowYAML(DEFAULT_WORKFLOW));
+	const [dirty, setDirty] = useState(false);
 	const [feedback, setFeedback] = useState("");
 	const [savedId, setSavedId] = useState("");
+	const nodeCounterRef = useRef(nodes.length + 1);
 
-	const { data: projects = [] } = useQuery({
-		queryKey: ["projects"],
-		queryFn: () => apiClient.listProjects(),
+	const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => apiClient.listProjects() });
+	const activeProjectId = selectedProjectId || projectsQ.data?.[0]?.id || "";
+	const workflowsQ = useQuery({
+		queryKey: ["workflows", activeProjectId],
+		queryFn: () => apiClient.listWorkflows(activeProjectId || undefined),
 	});
-	const activeProjectId = selectedProjectId || projects[0]?.id || "";
+
 	const nodeTypes = useMemo(() => ({ vflow: VFlowNodeCard }), []);
 
+	// Overlay live execution status per node from WebSocket stream.
+	const liveNodeStatus = useMemo(() => {
+		const map: Record<string, string> = {};
+		for (let i = liveEvents.length - 1; i >= 0; i--) {
+			const evt = liveEvents[i];
+			const nid = evt?.payload?.node_id;
+			if (!nid || !evt) continue;
+			if (evt.type === "node.started") map[nid] = "running";
+			else if (evt.type === "node.completed") map[nid] = "succeeded";
+			else if (evt.type === "node.skipped") map[nid] = "cancelled";
+			else if (evt.type === "execution.failed") map[nid] = "failed";
+		}
+		return map;
+	}, [liveEvents]);
+
+	const renderedNodes = useMemo(
+		() =>
+			nodes.map((n) => ({
+				...n,
+				data: { ...n.data, runStatus: liveNodeStatus[n.id] ?? n.data.runStatus },
+			})),
+		[nodes, liveNodeStatus],
+	);
+
 	const syncYAMLFromGraph = useCallback(
-		(nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[]) => {
+		(nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[], nextName = wfName) => {
 			const schema = reactFlowToWorkflow(nextNodes as unknown as RFNode[], nextEdges, {
-				name: wfName,
+				name: nextName,
 			});
 			setYamlText(serializeWorkflowYAML(schema));
+			setDirty(true);
 		},
 		[wfName],
 	);
@@ -123,18 +133,54 @@ export function WorkflowsView() {
 		[nodes, setEdges, syncYAMLFromGraph],
 	);
 
-	const addPaletteNode = (entry: NodeCatalogEntry) => {
-		const id = `n-${entry.type}-${nodes.length + 1}`;
+	const addNodeAt = (entry: NodeCatalogEntry, x?: number, y?: number) => {
+		const id = `n-${entry.type}-${nodeCounterRef.current++}`;
 		const newNode: Node<RFNodeData> = {
 			id,
 			type: "vflow",
-			position: { x: 100 + (nodes.length % 4) * 200, y: 80 + Math.floor(nodes.length / 4) * 120 },
+			position: {
+				x: x ?? 100 + (nodes.length % 4) * 200,
+				y: y ?? 80 + Math.floor(nodes.length / 4) * 120,
+			},
 			data: { nodeType: entry.type, label: entry.label, config: { ...entry.defaultConfig } },
 		};
 		const next = [...nodes, newNode];
 		setNodes(next);
 		setSelectedNodeId(id);
+		setSelectedEdgeId("");
 		syncYAMLFromGraph(next, edges);
+	};
+
+	const onDragStartPalette = (e: DragEvent, entry: NodeCatalogEntry) => {
+		e.dataTransfer.setData("application/vflow-node-type", entry.type);
+		e.dataTransfer.effectAllowed = "move";
+	};
+
+	const onDropCanvas = (e: DragEvent<HTMLDivElement>) => {
+		e.preventDefault();
+		const nodeType = e.dataTransfer.getData("application/vflow-node-type");
+		const entry = NODE_CATALOG.find((c) => c.type === nodeType);
+		if (!entry) return;
+		const bounds = e.currentTarget.getBoundingClientRect();
+		addNodeAt(entry, e.clientX - bounds.left - 80, e.clientY - bounds.top - 24);
+	};
+
+	const loadSavedWorkflow = (id: string) => {
+		const wf = (workflowsQ.data ?? []).find((w) => w.id === id);
+		if (!wf) return;
+		try {
+			const parsed = parseWorkflowYAML(wf.definition_yaml);
+			const rf = workflowToReactFlow(parsed);
+			setSavedId(wf.id);
+			setWfName(wf.name);
+			setNodes(rf.nodes as Node<RFNodeData>[]);
+			setEdges(rf.edges);
+			setYamlText(wf.definition_yaml);
+			setDirty(false);
+			setFeedback(`Loaded workflow ${wf.name}`);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "Failed to parse workflow YAML");
+		}
 	};
 
 	const handleAutoLayout = () => {
@@ -152,9 +198,12 @@ export function WorkflowsView() {
 			setWfName(parsed.name);
 			setNodes(rf.nodes as Node<RFNodeData>[]);
 			setEdges(rf.edges);
+			setDirty(true);
 			setFeedback("YAML synced to canvas.");
 		} catch (err) {
-			setFeedback(err instanceof Error ? err.message : "Invalid YAML");
+			const msg = err instanceof Error ? err.message : "Invalid YAML";
+			setFeedback(msg);
+			toast.error(msg);
 		}
 	};
 
@@ -171,47 +220,106 @@ export function WorkflowsView() {
 		},
 		onSuccess: (wf) => {
 			setSavedId(wf.id);
+			setDirty(false);
 			setFeedback(`Saved workflow ${wf.id}`);
+			toast.success(`Saved workflow ${wf.name}`);
 			void qc.invalidateQueries({ queryKey: ["workflows"] });
 		},
-		onError: (err) => setFeedback(err instanceof Error ? err.message : "Save failed"),
+		onError: (err) => {
+			const msg = err instanceof Error ? err.message : "Save failed";
+			setFeedback(msg);
+			toast.error(msg);
+		},
 	});
 
 	const validateMutation = useMutation({
 		mutationFn: () => apiClient.validateWorkflow(savedId),
-		onSuccess: (res) =>
-			setFeedback(res.valid ? `Valid (${res.order?.length ?? 0} nodes)` : `Invalid: ${res.error}`),
+		onSuccess: (res) => {
+			const msg = res.valid ? `Valid (${res.order?.length ?? 0} nodes)` : `Invalid: ${res.error}`;
+			setFeedback(msg);
+			if (res.valid) toast.success(msg);
+			else toast.error(msg);
+		},
+		onError: (err) => toast.error(err instanceof Error ? err.message : "Validation failed"),
 	});
 
 	const runMutation = useMutation({
 		mutationFn: () => apiClient.runWorkflow(savedId),
-		onSuccess: (ex) => setFeedback(`Execution ${ex.id}: ${ex.status}`),
+		onSuccess: (ex) => {
+			const msg = `Execution ${ex.id.slice(0, 8)}: ${tStatus(locale, ex.status)}`;
+			setFeedback(msg);
+			toast.success(msg);
+			void qc.invalidateQueries({ queryKey: ["executions"] });
+			void qc.invalidateQueries({ queryKey: ["approvals"] });
+			if (ex.status === "paused") openApprovalDrawer(null);
+		},
+		onError: (err) => {
+			const msg = err instanceof Error ? err.message : "Run failed";
+			setFeedback(msg);
+			toast.error(msg);
+		},
 	});
 
 	const selectedNode = nodes.find((n) => n.id === selectedNodeId);
+	const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
 
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex items-center gap-2">
-					<h1 className="text-lg font-semibold">{t(locale, "nav_workflows")}</h1>
-					<input
+				<div className="flex flex-wrap items-center gap-2">
+					<h1 className="text-lg font-semibold tracking-tight">{t(locale, "nav_workflows")}</h1>
+					<TextInput
+						aria-label="Workflow name"
 						value={wfName}
-						onChange={(e) => setWfName(e.target.value)}
-						className="rounded px-2.5 py-1 text-xs outline-none"
-						style={{ background: "var(--vf-surface)", border: "1px solid var(--vf-border)" }}
+						onChange={(e) => {
+							setWfName(e.target.value);
+							syncYAMLFromGraph(nodes, edges, e.target.value);
+						}}
+						className="w-48"
 					/>
+					<select
+						aria-label={t(locale, "saved_workflows")}
+						value={savedId}
+						onChange={(e) => loadSavedWorkflow(e.target.value)}
+						className="vf-mono rounded-md px-2 py-1.5 text-xs"
+						style={{
+							background: "var(--vf-surface)",
+							border: "1px solid var(--vf-border)",
+							color: "var(--vf-text)",
+						}}
+					>
+						<option value="">{t(locale, "saved_workflows")}...</option>
+						{(workflowsQ.data ?? []).map((wf) => (
+							<option key={wf.id} value={wf.id}>
+								{wf.name}
+							</option>
+						))}
+					</select>
+					{dirty && <StatusBadge status="partial" label={t(locale, "unsaved_changes")} />}
 				</div>
 				<div className="flex flex-wrap gap-1.5">
 					<ActionButton onClick={handleAutoLayout}>{t(locale, "auto_layout")}</ActionButton>
 					<ActionButton onClick={() => setShowYAML((v) => !v)}>YAML</ActionButton>
-					<ActionButton onClick={() => saveMutation.mutate()} disabled={!activeProjectId}>
+					<ActionButton
+						loading={saveMutation.isPending}
+						disabled={!activeProjectId}
+						onClick={() => saveMutation.mutate()}
+					>
 						{t(locale, "save")}
 					</ActionButton>
-					<ActionButton onClick={() => validateMutation.mutate()} disabled={!savedId}>
+					<ActionButton
+						loading={validateMutation.isPending}
+						disabled={!savedId}
+						onClick={() => validateMutation.mutate()}
+					>
 						{t(locale, "validate")}
 					</ActionButton>
-					<ActionButton variant="primary" onClick={() => runMutation.mutate()} disabled={!savedId}>
+					<ActionButton
+						variant="primary"
+						loading={runMutation.isPending}
+						disabled={!savedId}
+						onClick={() => runMutation.mutate()}
+					>
 						{t(locale, "run")}
 					</ActionButton>
 				</div>
@@ -219,6 +327,8 @@ export function WorkflowsView() {
 
 			{feedback && (
 				<div
+					role="status"
+					aria-live="polite"
 					className="vf-mono rounded px-3 py-1.5 text-xs"
 					style={{ background: "var(--vf-surface-elevated)", border: "1px solid var(--vf-border)" }}
 				>
@@ -226,22 +336,27 @@ export function WorkflowsView() {
 				</div>
 			)}
 
-			<div className="grid grid-cols-1 gap-3 lg:grid-cols-[200px_1fr_240px]">
-				<Panel title="10-Node Palette">
-					<div className="flex flex-col gap-1.5">
+			<div className="grid grid-cols-1 gap-3 md:grid-cols-[176px_1fr_230px]">
+				<Panel title={t(locale, "palette_10_nodes")}>
+					<div className="grid grid-cols-2 gap-1.5 md:grid-cols-1">
 						{NODE_CATALOG.map((entry) => (
 							<button
 								key={entry.type}
 								type="button"
-								onClick={() => addPaletteNode(entry)}
-								className="cursor-pointer rounded px-2.5 py-1.5 text-left text-xs"
+								draggable
+								onDragStart={(e) => onDragStartPalette(e, entry)}
+								onClick={() => addNodeAt(entry)}
+								className="cursor-grab rounded px-2 py-1.5 text-left text-xs active:cursor-grabbing"
 								style={{
 									background: "var(--vf-surface-elevated)",
 									border: `1px solid ${entry.colorVar}`,
 								}}
 							>
-								<div className="font-medium">{entry.label}</div>
-								<div className="vf-mono text-[10px]" style={{ color: "var(--vf-text-muted)" }}>
+								<div className="truncate font-medium">{entry.label}</div>
+								<div
+									className="vf-mono truncate text-[10px]"
+									style={{ color: "var(--vf-text-muted)" }}
+								>
 									{entry.type}
 								</div>
 							</button>
@@ -250,17 +365,38 @@ export function WorkflowsView() {
 				</Panel>
 
 				<div
-					className="h-[520px] rounded-md"
+					role="application"
+					aria-label="Workflow canvas"
+					className="h-[520px] min-h-[420px] overflow-hidden rounded-md md:h-[calc(100vh-200px)]"
 					style={{ border: "1px solid var(--vf-border)", background: "var(--vf-bg)" }}
+					onDragOver={(e) => {
+						e.preventDefault();
+						e.dataTransfer.dropEffect = "move";
+					}}
+					onDrop={onDropCanvas}
 				>
 					<ReactFlow
-						nodes={nodes}
+						className={theme}
+						nodes={renderedNodes}
 						edges={edges}
 						nodeTypes={nodeTypes}
-						onNodesChange={onNodesChange}
-						onEdgesChange={onEdgesChange}
+						onNodesChange={(changes) => {
+							onNodesChange(changes);
+							setDirty(true);
+						}}
+						onEdgesChange={(changes) => {
+							onEdgesChange(changes);
+							setDirty(true);
+						}}
 						onConnect={onConnect}
-						onNodeClick={(_, n) => setSelectedNodeId(n.id)}
+						onNodeClick={(_, n) => {
+							setSelectedNodeId(n.id);
+							setSelectedEdgeId("");
+						}}
+						onEdgeClick={(_, edge) => {
+							setSelectedEdgeId(edge.id);
+							setSelectedNodeId("");
+						}}
 						fitView
 					>
 						<MiniMap />
@@ -269,79 +405,45 @@ export function WorkflowsView() {
 					</ReactFlow>
 				</div>
 
-				<Panel title="Inspector">
-					{!selectedNode ? (
-						<p className="text-xs" style={{ color: "var(--vf-text-muted)" }}>
-							Select a node to inspect properties.
-						</p>
-					) : (
-						<div className="flex flex-col gap-2 text-xs">
-							<div className="vf-mono" style={{ color: "var(--vf-text-muted)" }}>
-								{selectedNode.id} ({selectedNode.data.nodeType})
-							</div>
-							<label className="flex flex-col gap-1">
-								<span>Label</span>
-								<input
-									value={selectedNode.data.label}
-									onChange={(e) => {
-										const next = nodes.map((n) =>
-											n.id === selectedNode.id
-												? { ...n, data: { ...n.data, label: e.target.value } }
-												: n,
-										);
-										setNodes(next);
-										syncYAMLFromGraph(next, edges);
-									}}
-									className="rounded px-2 py-1 outline-none"
-									style={{
-										background: "var(--vf-surface-elevated)",
-										border: "1px solid var(--vf-border)",
-									}}
-								/>
-							</label>
-							{Object.entries(selectedNode.data.config).map(([k, v]) => (
-								<label key={k} className="flex flex-col gap-1">
-									<span className="vf-mono">{k}</span>
-									<input
-										value={v}
-										onChange={(e) => {
-											const next = nodes.map((n) =>
-												n.id === selectedNode.id
-													? {
-															...n,
-															data: {
-																...n.data,
-																config: { ...n.data.config, [k]: e.target.value },
-															},
-														}
-													: n,
-											);
-											setNodes(next);
-											syncYAMLFromGraph(next, edges);
-										}}
-										className="vf-mono rounded px-2 py-1 outline-none"
-										style={{
-											background: "var(--vf-surface-elevated)",
-											border: "1px solid var(--vf-border)",
-										}}
-									/>
-								</label>
-							))}
-						</div>
-					)}
-				</Panel>
+				<WorkflowInspector
+					locale={locale}
+					selectedNode={selectedNode}
+					selectedEdge={selectedEdge}
+					onUpdateEdgeCondition={(edgeId, condition) => {
+						const next = edges.map((ed) => (ed.id === edgeId ? { ...ed, label: condition } : ed));
+						setEdges(next);
+						syncYAMLFromGraph(nodes, next);
+					}}
+					onUpdateNodeLabel={(nodeId, label) => {
+						const next = nodes.map((n) =>
+							n.id === nodeId ? { ...n, data: { ...n.data, label } } : n,
+						);
+						setNodes(next);
+						syncYAMLFromGraph(next, edges);
+					}}
+					onUpdateNodeConfig={(nodeId, key, value) => {
+						const next = nodes.map((n) =>
+							n.id === nodeId
+								? { ...n, data: { ...n.data, config: { ...n.data.config, [key]: value } } }
+								: n,
+						);
+						setNodes(next);
+						syncYAMLFromGraph(next, edges);
+					}}
+				/>
 			</div>
 
 			{showYAML && (
 				<Panel
 					title="Workflow YAML (UI-Agnostic Core Schema)"
-					actions={<ActionButton onClick={applyYAML}>Apply YAML</ActionButton>}
+					actions={<ActionButton onClick={applyYAML}>{t(locale, "apply_yaml")}</ActionButton>}
 				>
-					<textarea
+					<TextArea
+						aria-label="Workflow YAML editor"
 						value={yamlText}
 						onChange={(e) => setYamlText(e.target.value)}
-						className="vf-mono h-56 w-full rounded p-2.5 text-xs outline-none"
-						style={{ background: "var(--vf-bg)", border: "1px solid var(--vf-border)" }}
+						rows={12}
+						className="vf-mono w-full"
 					/>
 				</Panel>
 			)}

@@ -1,138 +1,415 @@
 import { useMemo, useState } from "react";
-import { ActionButton } from "./Primitives.js";
 
-export interface DiffViewerProps {
-	patch: string;
-	files?: Array<{ path: string; status: string; additions: number; deletions: number }>;
-	unifiedLabel?: string;
-	sideBySideLabel?: string;
+export interface DiffFileEntry {
+	path: string;
+	status: string;
+	additions: number;
+	deletions: number;
+}
+
+interface ParsedDiffLine {
+	kind: "meta" | "hunk" | "add" | "del" | "context";
+	text: string;
+	oldNum?: number;
+	newNum?: number;
+}
+
+function parsePatchLines(patch: string): ParsedDiffLine[] {
+	const raw = patch.split("\n");
+	const out: ParsedDiffLine[] = [];
+	let oldLine = 0;
+	let newLine = 0;
+	for (const line of raw) {
+		if (line.startsWith("@@")) {
+			const match = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+			if (match) {
+				oldLine = Number(match[1]);
+				newLine = Number(match[2]);
+			}
+			out.push({ kind: "hunk", text: line });
+		} else if (
+			line.startsWith("diff --git") ||
+			line.startsWith("index ") ||
+			line.startsWith("new file ") ||
+			line.startsWith("--- ") ||
+			line.startsWith("+++ ")
+		) {
+			out.push({ kind: "meta", text: line });
+		} else if (line.startsWith("+")) {
+			out.push({ kind: "add", text: line, newNum: newLine++ });
+		} else if (line.startsWith("-")) {
+			out.push({ kind: "del", text: line, oldNum: oldLine++ });
+		} else {
+			out.push({ kind: "context", text: line, oldNum: oldLine++, newNum: newLine++ });
+		}
+	}
+	return out;
+}
+
+function filterPatchByFile(patch: string, filePath: string): string {
+	if (!filePath) return patch;
+	const sections = patch.split(/(?=^diff --git )/m);
+	const matched = sections.filter(
+		(sec) => sec.includes(`b/${filePath}`) || sec.includes(`a/${filePath}`),
+	);
+	return matched.length > 0 ? matched.join("\n") : patch;
+}
+
+function alignSideBySide(
+	lines: ParsedDiffLine[],
+): Array<{ left?: ParsedDiffLine; right?: ParsedDiffLine }> {
+	const rows: Array<{ left?: ParsedDiffLine; right?: ParsedDiffLine }> = [];
+	let i = 0;
+	while (i < lines.length) {
+		const cur = lines[i];
+		if (!cur) {
+			i++;
+			continue;
+		}
+		if (cur.kind === "del") {
+			const dels: ParsedDiffLine[] = [];
+			const adds: ParsedDiffLine[] = [];
+			while (i < lines.length && lines[i]?.kind === "del") {
+				const item = lines[i];
+				if (item) dels.push(item);
+				i++;
+			}
+			while (i < lines.length && lines[i]?.kind === "add") {
+				const item = lines[i];
+				if (item) adds.push(item);
+				i++;
+			}
+			const count = Math.max(dels.length, adds.length);
+			for (let k = 0; k < count; k++) {
+				rows.push({ left: dels[k], right: adds[k] });
+			}
+			continue;
+		}
+		if (cur.kind === "add") {
+			rows.push({ right: cur });
+		} else {
+			rows.push({ left: cur, right: cur });
+		}
+		i++;
+	}
+	return rows;
 }
 
 export function DiffViewer({
 	patch,
-	files = [],
+	files,
 	unifiedLabel = "Unified",
 	sideBySideLabel = "Side-by-side",
-}: DiffViewerProps) {
-	const [mode, setMode] = useState<"unified" | "side">("unified");
-	const lines = useMemo(() => (patch ? patch.split("\n") : []), [patch]);
+	emptyLabel = "No diff captured yet.",
+	noFilesLabel = "No files",
+}: {
+	patch: string;
+	files: DiffFileEntry[];
+	unifiedLabel?: string;
+	sideBySideLabel?: string;
+	emptyLabel?: string;
+	noFilesLabel?: string;
+}) {
+	const [mode, setMode] = useState<"unified" | "split">("unified");
+	const [selectedFile, setSelectedFile] = useState<string>("");
+
+	const activePatch = useMemo(() => filterPatchByFile(patch, selectedFile), [patch, selectedFile]);
+	const parsed = useMemo(() => (activePatch ? parsePatchLines(activePatch) : []), [activePatch]);
+	const splitRows = useMemo(
+		() => (mode === "split" ? alignSideBySide(parsed) : []),
+		[mode, parsed],
+	);
+
+	const rowBg = (kind?: ParsedDiffLine["kind"]) =>
+		kind === "add"
+			? "var(--vf-diff-add-bg)"
+			: kind === "del"
+				? "var(--vf-diff-del-bg)"
+				: kind === "hunk"
+					? "var(--vf-surface-elevated)"
+					: "transparent";
+
+	const rowFg = (kind?: ParsedDiffLine["kind"]) =>
+		kind === "add"
+			? "var(--vf-succeeded)"
+			: kind === "del"
+				? "var(--vf-failed)"
+				: kind === "hunk"
+					? "var(--vf-accent)"
+					: kind === "meta"
+						? "var(--vf-text-muted)"
+						: "var(--vf-text)";
 
 	return (
 		<div
-			className="rounded-md"
-			style={{ border: "1px solid var(--vf-border)", background: "var(--vf-bg)" }}
+			className="flex flex-col overflow-hidden rounded-md"
+			style={{ border: "1px solid var(--vf-border)" }}
 		>
 			<div
-				className="flex items-center justify-between px-3 py-2"
-				style={{ borderBottom: "1px solid var(--vf-border)", background: "var(--vf-surface)" }}
+				className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+				style={{
+					background: "var(--vf-surface-elevated)",
+					borderBottom: "1px solid var(--vf-border)",
+				}}
 			>
-				<span className="vf-mono text-xs">{files.length} file(s) changed</span>
-				<div className="flex gap-1.5">
-					<ActionButton
-						variant={mode === "unified" ? "primary" : "default"}
+				<span className="vf-mono vf-tabular">
+					{files.length} file(s) changed{selectedFile ? ` — ${selectedFile}` : ""}
+				</span>
+				<div className="flex gap-1">
+					<button
+						type="button"
 						onClick={() => setMode("unified")}
+						className="cursor-pointer rounded px-2 py-1 text-xs font-medium"
+						style={{
+							background: mode === "unified" ? "var(--vf-accent)" : "transparent",
+							color: mode === "unified" ? "var(--vf-on-accent)" : "var(--vf-text)",
+						}}
 					>
 						{unifiedLabel}
-					</ActionButton>
-					<ActionButton
-						variant={mode === "side" ? "primary" : "default"}
-						onClick={() => setMode("side")}
+					</button>
+					<button
+						type="button"
+						onClick={() => setMode("split")}
+						className="cursor-pointer rounded px-2 py-1 text-xs font-medium"
+						style={{
+							background: mode === "split" ? "var(--vf-accent)" : "transparent",
+							color: mode === "split" ? "var(--vf-on-accent)" : "var(--vf-text)",
+						}}
 					>
 						{sideBySideLabel}
-					</ActionButton>
+					</button>
 				</div>
 			</div>
-			<div className="grid grid-cols-1 md:grid-cols-[200px_1fr]">
+
+			<div className="grid min-h-40 grid-cols-1 md:grid-cols-[220px_1fr]">
 				<aside
-					className="vf-mono max-h-80 overflow-auto p-2 text-xs"
-					style={{ borderRight: "1px solid var(--vf-border)" }}
+					className="vf-mono overflow-auto p-2 text-xs"
+					style={{
+						background: "var(--vf-surface)",
+						borderRight: "1px solid var(--vf-border)",
+					}}
 				>
 					{files.length === 0 ? (
-						<div style={{ color: "var(--vf-text-muted)" }}>No files</div>
+						<div className="p-2" style={{ color: "var(--vf-text-muted)" }}>
+							{noFilesLabel}
+						</div>
 					) : (
-						files.map((f) => (
-							<div key={f.path} className="truncate py-1">
-								<span style={{ color: "var(--vf-succeeded)" }}>+{f.additions}</span>{" "}
-								<span style={{ color: "var(--vf-failed)" }}>-{f.deletions}</span> {f.path}
-							</div>
-						))
+						<>
+							{selectedFile && (
+								<button
+									type="button"
+									onClick={() => setSelectedFile("")}
+									className="mb-1 w-full cursor-pointer rounded px-2 py-1 text-left text-[11px] hover:opacity-80"
+									style={{ color: "var(--vf-accent)" }}
+								>
+									Show all files
+								</button>
+							)}
+							{files.map((f) => {
+								const active = selectedFile === f.path;
+								return (
+									<button
+										type="button"
+										key={f.path}
+										onClick={() => setSelectedFile(active ? "" : f.path)}
+										className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left"
+										style={{
+											background: active ? "var(--vf-surface-elevated)" : "transparent",
+											color: active ? "var(--vf-accent)" : "var(--vf-text)",
+										}}
+									>
+										<span className="truncate">{f.path}</span>
+										<span className="vf-tabular shrink-0 text-[11px]">
+											<span style={{ color: "var(--vf-succeeded)" }}>+{f.additions}</span>{" "}
+											<span style={{ color: "var(--vf-failed)" }}>-{f.deletions}</span>
+										</span>
+									</button>
+								);
+							})}
+						</>
 					)}
 				</aside>
-				<pre className="vf-mono max-h-80 overflow-auto p-3 text-xs leading-5">
-					{lines.length === 0
-						? "No diff captured yet."
-						: mode === "unified"
-							? lines.map((line, i) => {
-									const bg = line.startsWith("+")
-										? "rgba(16,185,129,0.14)"
-										: line.startsWith("-")
-											? "rgba(239,68,68,0.14)"
-											: "transparent";
-									return (
-										<div key={`${i}-${line.slice(0, 12)}`} style={{ background: bg }}>
-											{line}
-										</div>
-									);
-								})
-							: lines.map((line, i) => {
-									const isAdd = line.startsWith("+");
-									const isDel = line.startsWith("-");
-									return (
-										<div
-											key={`${i}-${line.slice(0, 12)}`}
-											className="grid grid-cols-2 gap-2"
-											style={{ borderBottom: "1px solid rgba(38,45,56,0.4)" }}
-										>
-											<span
-												style={{
-													background: isDel ? "rgba(239,68,68,0.14)" : "transparent",
-												}}
-											>
-												{isAdd ? "" : line}
-											</span>
-											<span
-												style={{
-													background: isAdd ? "rgba(16,185,129,0.14)" : "transparent",
-												}}
-											>
-												{isDel ? "" : line}
-											</span>
-										</div>
-									);
-								})}
-				</pre>
+
+				<div
+					className="vf-mono overflow-auto text-xs"
+					style={{ background: "var(--vf-console-bg)" }}
+				>
+					{!patch ? (
+						<div className="p-4" style={{ color: "var(--vf-text-muted)" }}>
+							{emptyLabel}
+						</div>
+					) : mode === "unified" ? (
+						<pre className="m-0 py-1">
+							{parsed.map((line, i) => (
+								<div
+									key={`u-${line.oldNum ?? "x"}-${line.newNum ?? "x"}-${i}`}
+									className="flex gap-2 px-2 py-0.5 leading-relaxed"
+									style={{ background: rowBg(line.kind), color: rowFg(line.kind) }}
+								>
+									<span className="vf-tabular w-8 shrink-0 text-right opacity-50">
+										{line.oldNum ?? ""}
+									</span>
+									<span className="vf-tabular w-8 shrink-0 text-right opacity-50">
+										{line.newNum ?? ""}
+									</span>
+									<span className="whitespace-pre">{line.text}</span>
+								</div>
+							))}
+						</pre>
+					) : (
+						<div className="min-w-[640px]">
+							{splitRows.map((row, i) => (
+								<div
+									key={`s-${row.left?.oldNum ?? "x"}-${row.right?.newNum ?? "x"}-${i}`}
+									className="grid grid-cols-2"
+									style={{ borderBottom: "1px solid var(--vf-border)" }}
+								>
+									<div
+										className="flex gap-2 overflow-hidden px-2 py-0.5"
+										style={{
+											background: rowBg(row.left?.kind),
+											color: rowFg(row.left?.kind),
+											borderRight: "1px solid var(--vf-border)",
+										}}
+									>
+										<span className="vf-tabular w-7 shrink-0 text-right opacity-50">
+											{row.left?.oldNum ?? ""}
+										</span>
+										<span className="whitespace-pre">{row.left?.text ?? ""}</span>
+									</div>
+									<div
+										className="flex gap-2 overflow-hidden px-2 py-0.5"
+										style={{
+											background: rowBg(row.right?.kind),
+											color: rowFg(row.right?.kind),
+										}}
+									>
+										<span className="vf-tabular w-7 shrink-0 text-right opacity-50">
+											{row.right?.newNum ?? ""}
+										</span>
+										<span className="whitespace-pre">{row.right?.text ?? ""}</span>
+									</div>
+								</div>
+							))}
+						</div>
+					)}
+				</div>
 			</div>
 		</div>
 	);
 }
 
-function stripAnsi(input: string): string {
-	let out = "";
-	for (let i = 0; i < input.length; i++) {
-		if (input.charCodeAt(i) === 27 && input[i + 1] === "[") {
-			let j = i + 2;
-			while (j < input.length && input[j] !== "m") j++;
-			i = j;
-			continue;
-		}
-		out += input[i];
-	}
-	return out;
+interface AnsiSpan {
+	text: string;
+	color?: string;
+	bold?: boolean;
 }
 
-export function AnsiLogConsole({ lines }: { lines: string[] }) {
+const ANSI_COLOR_MAP: Record<number, string> = {
+	30: "var(--vf-text-muted)",
+	31: "var(--vf-failed)",
+	32: "var(--vf-succeeded)",
+	33: "var(--vf-approval)",
+	34: "var(--vf-running)",
+	35: "var(--vf-verifying)",
+	36: "var(--vf-accent)",
+	37: "var(--vf-console-fg)",
+	90: "var(--vf-text-muted)",
+	91: "var(--vf-failed)",
+	92: "var(--vf-succeeded)",
+	93: "var(--vf-approval)",
+	94: "var(--vf-running)",
+	95: "var(--vf-verifying)",
+	96: "var(--vf-accent)",
+	97: "var(--vf-text)",
+};
+
+export function parseAnsiLine(input: string): AnsiSpan[] {
+	const spans: AnsiSpan[] = [];
+	const esc = String.fromCharCode(0x1b);
+	let i = 0;
+	let buf = "";
+	let color: string | undefined;
+	let bold = false;
+
+	const flush = () => {
+		if (buf.length > 0) {
+			spans.push({ text: buf, color, bold });
+			buf = "";
+		}
+	};
+
+	while (i < input.length) {
+		if (input[i] === esc && input[i + 1] === "[") {
+			flush();
+			let j = i + 2;
+			while (j < input.length) {
+				const code = input.charCodeAt(j);
+				const isParam = (code >= 0x30 && code <= 0x39) || code === 0x3b || code === 0x3f;
+				if (!isParam) break;
+				j++;
+			}
+			const finalChar = input[j];
+			if (finalChar === "m") {
+				const params = input
+					.slice(i + 2, j)
+					.split(";")
+					.map((p) => Number.parseInt(p || "0", 10));
+				for (const code of params) {
+					if (code === 0) {
+						color = undefined;
+						bold = false;
+					} else if (code === 1) {
+						bold = true;
+					} else if (code in ANSI_COLOR_MAP) {
+						color = ANSI_COLOR_MAP[code];
+					}
+				}
+			}
+			// Advance past final CSI byte (non-SGR sequences stripped cleanly without eating text).
+			i = j < input.length ? j + 1 : input.length;
+			continue;
+		}
+		buf += input[i] ?? "";
+		i++;
+	}
+	flush();
+	return spans;
+}
+
+export function AnsiLogConsole({
+	lines,
+	waitingLabel = "Waiting for live output...",
+}: {
+	lines: string[];
+	waitingLabel?: string;
+}) {
 	return (
 		<pre
-			className="vf-mono max-h-80 overflow-auto rounded-md p-3 text-xs leading-5"
+			className="vf-mono m-0 max-h-80 overflow-auto rounded-md p-3 text-xs leading-relaxed"
 			style={{
-				background: "#06080a",
+				background: "var(--vf-console-bg)",
+				color: "var(--vf-console-fg)",
 				border: "1px solid var(--vf-border)",
-				color: "#cbd5e1",
 			}}
 		>
 			{lines.length === 0
-				? "Waiting for live output..."
-				: lines.map((l, i) => <div key={`${i}-${l.slice(0, 10)}`}>{stripAnsi(l)}</div>)}
+				? waitingLabel
+				: lines.map((line, idx) => (
+						<div key={`log-${idx}-${line.slice(0, 16)}`}>
+							{parseAnsiLine(line).map((span, sIdx) => (
+								<span
+									key={`sp-${sIdx}`}
+									style={{
+										color: span.color,
+										fontWeight: span.bold ? 600 : 400,
+									}}
+								>
+									{span.text}
+								</span>
+							))}
+						</div>
+					))}
 		</pre>
 	);
 }

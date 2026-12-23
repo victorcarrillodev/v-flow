@@ -13,3 +13,4 @@ Este directorio contiene las decisiones arquitectónicas formales de **V-Flow** 
 | [ADR-007](ADR-007-agent-adapters-cli-runner-and-mock.md) | Adaptadores de agentes sobre base CLI común, `MockAdapter` obligatorio y Planner dual | Aceptado |
 | [ADR-008](ADR-008-security-trust-quarantine-secrets-isolation.md) | Modelo de confianza, cuarentena, secretos (`env://` + `libsecret`), aislamiento y Core offline | Aceptado |
 | [ADR-009](ADR-009-config-manifests-and-xdg-storage.md) | Formato de manifiestos (YAML + Markdown frontmatter) y almacenamiento XDG | Aceptado |
+| [ADR-010](ADR-010-spec002-design-system-radix-offline-fonts-and-playwright.md) | Sistema de Diseño (Radix UI / `shadcn/ui`), Fuentes Offline y Playwright E2E | Aceptado |

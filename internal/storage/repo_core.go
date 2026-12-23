@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -238,6 +239,52 @@ func executionFromRow(r sqlcgen.Execution) domain.Execution {
 		CreatedAt:   parseTime(r.CreatedAt),
 		UpdatedAt:   parseTime(r.UpdatedAt),
 	}
+}
+
+func (d *DB) UpsertWorkflowCheckpoint(ctx context.Context, cp domain.WorkflowCheckpoint) error {
+	return d.Queries.UpsertWorkflowCheckpoint(ctx, sqlcgen.UpsertWorkflowCheckpointParams{
+		ExecutionID:    cp.ExecutionID,
+		CompletedJson:  marshalJSONString(cp.Completed, "{}"),
+		SkippedJson:    marshalJSONString(cp.Skipped, "{}"),
+		EdgeActiveJson: marshalJSONString(cp.EdgeActive, "{}"),
+		VarsJson:       marshalJSONString(cp.Vars, "{}"),
+		NodeRunsJson:   marshalJSONString(cp.NodeRuns, "{}"),
+		PausedNodeID:   cp.PausedNodeID,
+		ApprovalID:     cp.ApprovalID,
+		UpdatedAt:      formatTime(time.Now().UTC()),
+	})
+}
+
+func (d *DB) GetWorkflowCheckpoint(ctx context.Context, executionID string) (domain.WorkflowCheckpoint, error) {
+	row, err := d.Queries.GetWorkflowCheckpoint(ctx, executionID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.WorkflowCheckpoint{}, fmt.Errorf("%w: checkpoint for execution %s", domain.ErrNotFound, executionID)
+		}
+		return domain.WorkflowCheckpoint{}, fmt.Errorf("get workflow checkpoint: %w", err)
+	}
+	unmarshalBoolMap := func(raw string) map[string]bool {
+		out := make(map[string]bool)
+		if raw != "" {
+			_ = json.Unmarshal([]byte(raw), &out)
+		}
+		return out
+	}
+	return domain.WorkflowCheckpoint{
+		ExecutionID:  row.ExecutionID,
+		Completed:    unmarshalBoolMap(row.CompletedJson),
+		Skipped:      unmarshalBoolMap(row.SkippedJson),
+		EdgeActive:   unmarshalBoolMap(row.EdgeActiveJson),
+		Vars:         unmarshalStringMap(row.VarsJson),
+		NodeRuns:     unmarshalStringMap(row.NodeRunsJson),
+		PausedNodeID: row.PausedNodeID,
+		ApprovalID:   row.ApprovalID,
+		UpdatedAt:    parseTime(row.UpdatedAt),
+	}, nil
+}
+
+func (d *DB) DeleteWorkflowCheckpoint(ctx context.Context, executionID string) error {
+	return d.Queries.DeleteWorkflowCheckpoint(ctx, executionID)
 }
 
 func defaultString(val, fallback string) string {

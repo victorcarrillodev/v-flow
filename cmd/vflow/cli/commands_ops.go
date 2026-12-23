@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -76,8 +77,8 @@ func newApprovalCommand(opts *GlobalOpts) *cobra.Command {
 	}
 	list.Flags().StringVar(&status, "status", "", "Filter by status: pending|approved|rejected")
 
-	var note string
 	makeDecide := func(use, short, decision string) *cobra.Command {
+		var note, chosenOption string
 		c := &cobra.Command{
 			Use:   use + " [approval-id]",
 			Short: short,
@@ -87,16 +88,21 @@ func newApprovalCommand(opts *GlobalOpts) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var out map[string]any
-				if err := cl.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/approvals/"+url.PathEscape(args[0])+"/decide", map[string]string{
+				body := map[string]string{
 					"decision": decision, "actor": "cli:local", "note": note,
-				}, &out); err != nil {
+				}
+				if chosenOption != "" {
+					body["chosen_option"] = chosenOption
+				}
+				var out map[string]any
+				if err := cl.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/approvals/"+url.PathEscape(args[0])+"/decide", body, &out); err != nil {
 					return err
 				}
 				return printResult(cmd, opts.JSON, out, "")
 			},
 		}
 		c.Flags().StringVar(&note, "note", "", "Decision rationale")
+		c.Flags().StringVar(&chosenOption, "option", "", "Optional resolution choice (e.g. retry, inspect_and_integrate, discard)")
 		return c
 	}
 
@@ -153,6 +159,13 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 		Use:   "web",
 		Short: "Serve the local V-Flow web UI on 127.0.0.1",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			host, _, err := net.SplitHostPort(listen)
+			if err != nil {
+				return fmt.Errorf("invalid --listen address %q: %w", listen, err)
+			}
+			if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+				return fmt.Errorf("refusing to bind vflow web to non-loopback address %q", listen)
+			}
 			c, err := opts.client()
 			if err != nil {
 				return err
@@ -169,6 +182,9 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 			mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") == "" && c.Token != "" {
 					r.Header.Set("Authorization", "Bearer "+c.Token)
+				}
+				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.Header.Get("X-VFlow-CSRF") == "" {
+					r.Header.Set("X-VFlow-CSRF", "1")
 				}
 				proxy.ServeHTTP(w, r)
 			})

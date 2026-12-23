@@ -9,18 +9,23 @@ import (
 
 	"github.com/victorcarrillodev/v-flow/internal/application"
 	"github.com/victorcarrillodev/v-flow/internal/domain"
+	"github.com/victorcarrillodev/v-flow/internal/security"
 	"github.com/victorcarrillodev/v-flow/internal/storage"
 )
 
 // WorkflowEngine executes validated declarative 10-node WorkflowDefinitions
-// with conditional edge routing and bounded parallel fan-out.
+// with conditional edge routing, checkpoint/resume, and bounded parallel fan-out.
 type WorkflowEngine struct {
-	db        *storage.DB
-	bus       domain.EventBus
-	registry  *application.AgentRegistry
-	workspace domain.WorkspaceManager
-	verifier  domain.VerificationRunner
-	maxConc   int
+	db          *storage.DB
+	bus         domain.EventBus
+	registry    *application.AgentRegistry
+	workspace   domain.WorkspaceManager
+	verifier    domain.VerificationRunner
+	secrets     *security.SecretStore
+	redactor    domain.SecretRedactor
+	maxConc     int
+	regRunCxl   func(runID string, cancel context.CancelFunc)
+	unregRunCxl func(runID string)
 }
 
 // NewWorkflowEngine creates a WorkflowEngine backed by db and Phase 2 ports.
@@ -45,15 +50,30 @@ func NewWorkflowEngine(
 	}
 }
 
+// SetSecurity configures SecretStore and SecretRedactor for agent execution and output scrubbing.
+func (e *WorkflowEngine) SetSecurity(secrets *security.SecretStore, redactor domain.SecretRedactor) {
+	e.secrets = secrets
+	e.redactor = redactor
+}
+
+// SetRunCanceler wires run-level cancellation registration hooks (used by Controller).
+func (e *WorkflowEngine) SetRunCanceler(reg func(string, context.CancelFunc), unreg func(string)) {
+	e.regRunCxl = reg
+	e.unregRunCxl = unreg
+}
+
 type execState struct {
-	mu        sync.Mutex
-	project   domain.Project
-	execution domain.Execution
-	vars      map[string]string
-	lastTask  domain.Task
-	lastRun   domain.Run
-	lastWS    domain.Workspace
-	lastDiff  domain.DiffReport
+	mu               sync.Mutex
+	project          domain.Project
+	execution        domain.Execution
+	vars             map[string]string
+	lastTask         domain.Task
+	lastRun          domain.Run
+	lastWS           domain.Workspace
+	lastDiff         domain.DiffReport
+	nodeRuns         map[string]string
+	hasVerifyNode    bool
+	pausedApprovalID string
 }
 
 type nodeOutcome struct {
@@ -63,7 +83,7 @@ type nodeOutcome struct {
 	err    error
 }
 
-// Execute validates def and executes reachable nodes in concurrent waves bounded by maxConc.
+// Execute creates an Execution and runs def synchronously (used by tests and direct callers).
 func (e *WorkflowEngine) Execute(ctx context.Context, project domain.Project, wfID string, def domain.WorkflowDefinition, vars map[string]string) (domain.Execution, error) {
 	if _, err := domain.ValidateWorkflow(def); err != nil {
 		return domain.Execution{}, err
@@ -86,28 +106,30 @@ func (e *WorkflowEngine) Execute(ctx context.Context, project domain.Project, wf
 	if err != nil {
 		return domain.Execution{}, err
 	}
-	e.emit(ctx, ex, "", "", "execution.started", map[string]string{"workflow": def.Name})
+	return e.executeExisting(ctx, ex, project, def, nil)
+}
 
+func (e *WorkflowEngine) executeExisting(
+	ctx context.Context,
+	ex domain.Execution,
+	project domain.Project,
+	def domain.WorkflowDefinition,
+	resumeFrom *domain.WorkflowCheckpoint,
+) (domain.Execution, error) {
 	nodeMap := make(map[string]domain.WorkflowNode, len(def.Nodes))
 	inEdges := make(map[string][]domain.WorkflowEdge, len(def.Nodes))
 	outEdges := make(map[string][]domain.WorkflowEdge, len(def.Nodes))
+	hasVerify := false
 	for _, n := range def.Nodes {
 		nodeMap[n.ID] = n
+		if n.Type == domain.NodeVerification {
+			hasVerify = true
+		}
 	}
 	for _, edge := range def.Edges {
 		inEdges[edge.Target] = append(inEdges[edge.Target], edge)
 		outEdges[edge.Source] = append(outEdges[edge.Source], edge)
 	}
-
-	state := &execState{
-		project:   project,
-		execution: ex,
-		vars:      execVars,
-	}
-
-	completed := make(map[string]bool, len(def.Nodes))
-	skipped := make(map[string]bool, len(def.Nodes))
-	edgeActive := make(map[string]bool, len(def.Edges))
 
 	edgeKey := func(edge domain.WorkflowEdge) string {
 		if edge.ID != "" {
@@ -116,15 +138,71 @@ func (e *WorkflowEngine) Execute(ctx context.Context, project domain.Project, wf
 		return edge.Source + "->" + edge.Target + ":" + edge.Condition
 	}
 
+	completed := make(map[string]bool, len(def.Nodes))
+	skipped := make(map[string]bool, len(def.Nodes))
+	edgeActive := make(map[string]bool, len(def.Edges))
+	vars := make(map[string]string, len(ex.Variables))
+	for k, v := range ex.Variables {
+		vars[k] = v
+	}
+	nodeRuns := make(map[string]string)
+
+	if resumeFrom != nil {
+		for k, v := range resumeFrom.Completed {
+			completed[k] = v
+		}
+		for k, v := range resumeFrom.Skipped {
+			skipped[k] = v
+		}
+		for k, v := range resumeFrom.EdgeActive {
+			edgeActive[k] = v
+		}
+		for k, v := range resumeFrom.Vars {
+			vars[k] = v
+		}
+		for k, v := range resumeFrom.NodeRuns {
+			nodeRuns[k] = v
+		}
+		if resumeFrom.PausedNodeID != "" {
+			completed[resumeFrom.PausedNodeID] = true
+			for _, edge := range outEdges[resumeFrom.PausedNodeID] {
+				edgeActive[edgeKey(edge)] = true
+			}
+			e.emit(ctx, ex, "", "", "node.completed", map[string]string{
+				"node_id":   resumeFrom.PausedNodeID,
+				"node_type": string(nodeMap[resumeFrom.PausedNodeID].Type),
+				"resumed":   "true",
+			})
+		}
+		e.emit(ctx, ex, "", "", "execution.resumed", map[string]string{"workflow": def.Name})
+	} else {
+		e.emit(ctx, ex, "", "", "execution.started", map[string]string{"workflow": def.Name})
+	}
+
+	state := &execState{
+		project:       project,
+		execution:     ex,
+		vars:          vars,
+		nodeRuns:      nodeRuns,
+		hasVerifyNode: hasVerify,
+	}
+
+	persistStatus := func(status domain.ExecutionStatus, errMsg string, completedAt *time.Time) {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = e.db.UpdateExecutionStatus(bgCtx, ex.ID, status, errMsg, ex.StartedAt, completedAt)
+	}
+
 	sem := make(chan struct{}, e.maxConc)
 	for len(completed)+len(skipped) < len(def.Nodes) {
 		if ctx.Err() != nil {
-			_ = e.db.UpdateExecutionStatus(ctx, ex.ID, domain.ExecutionCancelled, ctx.Err().Error(), ex.StartedAt, ptrTime(time.Now().UTC()))
+			now := time.Now().UTC()
+			persistStatus(domain.ExecutionCancelled, ctx.Err().Error(), &now)
 			ex.Status = domain.ExecutionCancelled
+			ex.ErrorMsg = ctx.Err().Error()
 			return ex, ctx.Err()
 		}
 
-		// Find all nodes whose predecessors are completely resolved.
 		var wave []string
 		for id := range nodeMap {
 			if completed[id] || skipped[id] {
@@ -162,7 +240,6 @@ func (e *WorkflowEngine) Execute(ctx context.Context, project domain.Project, wf
 		}
 		sort.Strings(wave)
 
-		// Execute current wave concurrently bounded by e.maxConc.
 		outcomes := make([]nodeOutcome, len(wave))
 		var wg sync.WaitGroup
 		for i, nodeID := range wave {
@@ -185,36 +262,59 @@ func (e *WorkflowEngine) Execute(ctx context.Context, project domain.Project, wf
 		}
 		wg.Wait()
 
-		paused := false
+		pausedNodeID := ""
 		for _, out := range outcomes {
 			node := nodeMap[out.nodeID]
 			if out.err != nil {
-				_ = e.db.UpdateExecutionStatus(ctx, ex.ID, domain.ExecutionFailed, out.err.Error(), ex.StartedAt, ptrTime(time.Now().UTC()))
+				now := time.Now().UTC()
+				errMsg := out.err.Error()
+				if e.redactor != nil {
+					errMsg = e.redactor.Redact(errMsg)
+				}
+				persistStatus(domain.ExecutionFailed, errMsg, &now)
 				ex.Status = domain.ExecutionFailed
-				ex.ErrorMsg = out.err.Error()
-				e.emit(ctx, ex, "", "", "execution.failed", map[string]string{"node_id": out.nodeID, "error": out.err.Error()})
+				ex.ErrorMsg = errMsg
+				e.emit(context.Background(), ex, "", "", "execution.failed", map[string]string{"node_id": out.nodeID, "error": errMsg})
 				return ex, out.err
 			}
-			completed[out.nodeID] = true
 			if out.paused {
-				paused = true
+				pausedNodeID = out.nodeID
 				continue
 			}
+			completed[out.nodeID] = true
 			for _, edge := range outEdges[out.nodeID] {
 				edgeActive[edgeKey(edge)] = shouldActivateEdge(edge, out.cond)
 			}
 			e.emit(ctx, ex, "", "", "node.completed", map[string]string{"node_id": node.ID, "node_type": string(node.Type)})
 		}
 
-		if paused {
-			_ = e.db.UpdateExecutionStatus(ctx, ex.ID, domain.ExecutionPaused, "waiting for human approval", ex.StartedAt, nil)
+		if pausedNodeID != "" {
+			state.mu.Lock()
+			cp := domain.WorkflowCheckpoint{
+				ExecutionID:  ex.ID,
+				Completed:    completed,
+				Skipped:      skipped,
+				EdgeActive:   edgeActive,
+				Vars:         state.vars,
+				NodeRuns:     state.nodeRuns,
+				PausedNodeID: pausedNodeID,
+				ApprovalID:   state.pausedApprovalID,
+			}
+			state.mu.Unlock()
+			bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = e.db.UpsertWorkflowCheckpoint(bgCtx, cp)
+			cancel()
+			persistStatus(domain.ExecutionPaused, "waiting for human approval", nil)
 			ex.Status = domain.ExecutionPaused
 			return ex, nil
 		}
 	}
 
 	done := time.Now().UTC()
-	_ = e.db.UpdateExecutionStatus(ctx, ex.ID, domain.ExecutionSucceeded, "", ex.StartedAt, &done)
+	bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = e.db.DeleteWorkflowCheckpoint(bgCtx, ex.ID)
+	cancel()
+	persistStatus(domain.ExecutionSucceeded, "", &done)
 	ex.Status = domain.ExecutionSucceeded
 	ex.CompletedAt = &done
 	e.emit(ctx, ex, "", "", "execution.completed", map[string]string{"status": "succeeded"})
@@ -249,5 +349,3 @@ func (e *WorkflowEngine) emit(ctx context.Context, ex domain.Execution, taskID, 
 		Payload:     payload,
 	})
 }
-
-func ptrTime(t time.Time) *time.Time { return &t }

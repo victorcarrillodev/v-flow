@@ -240,3 +240,16 @@ type AuditLog struct {
 	CorrelationID  string    `json:"correlation_id,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
+
+// WorkflowCheckpoint persists paused workflow DAG state so human approvals can resume safely.
+type WorkflowCheckpoint struct {
+	ExecutionID  string
+	Completed    map[string]bool
+	Skipped      map[string]bool
+	EdgeActive   map[string]bool
+	Vars         map[string]string
+	NodeRuns     map[string]string
+	PausedNodeID string
+	ApprovalID   string
+	UpdatedAt    time.Time
+}

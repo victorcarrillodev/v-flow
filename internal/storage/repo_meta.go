@@ -343,6 +343,33 @@ func (d *DB) ListAuditLogs(ctx context.Context, projectID string, limit int) ([]
 	return out, nil
 }
 
+// ListAuditLogsFiltered queries audit entries with optional project, actor, action, and run_id filters.
+func (d *DB) ListAuditLogsFiltered(ctx context.Context, projectID, runID, actor, action string, limit int) ([]domain.AuditLog, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := d.Queries.ListAuditLogsFiltered(ctx, sqlcgen.ListAuditLogsFilteredParams{
+		Column1:   projectID,
+		ProjectID: projectID,
+		Column3:   actor,
+		Actor:     actor,
+		Column5:   action,
+		Action:    action,
+		Column7:   runID,
+		Column8:   sql.NullString{String: runID, Valid: runID != ""},
+		Column9:   sql.NullString{String: runID, Valid: runID != ""},
+		Limit:     int64(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list filtered audit logs: %w", err)
+	}
+	out := make([]domain.AuditLog, len(rows))
+	for i, r := range rows {
+		out[i] = auditFromRow(r)
+	}
+	return out, nil
+}
+
 func auditFromRow(r sqlcgen.AuditLog) domain.AuditLog {
 	return domain.AuditLog{
 		ID:             r.ID,

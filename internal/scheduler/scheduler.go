@@ -95,6 +95,28 @@ func (s *Scheduler) RunDAG(ctx context.Context, tasks []domain.Task, deps []doma
 	dispatchReady()
 
 	var firstErr error
+	skipped := make(map[string]bool)
+	markDependentsBlocked := func(rootID string) {
+		mu.Lock()
+		defer mu.Unlock()
+		queue := append([]string(nil), dependents[rootID]...)
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			if inFlight[cur] || skipped[cur] {
+				continue
+			}
+			skipped[cur] = true
+			doneCnt++
+			if s.store != nil {
+				t := taskMap[cur]
+				_ = s.store.UpdateTaskStatus(ctx, cur, domain.TaskBlocked, t.AssignedAgentID, t.RetryCount)
+			}
+			s.emit(ctx, taskMap[cur], "task.blocked", map[string]string{"blocked_by": rootID})
+			queue = append(queue, dependents[cur]...)
+		}
+	}
+
 	for doneCnt < len(tasks) {
 		select {
 		case <-ctx.Done():
@@ -105,6 +127,7 @@ func (s *Scheduler) RunDAG(ctx context.Context, tasks []domain.Task, deps []doma
 				if firstErr == nil {
 					firstErr = res.err
 				}
+				markDependentsBlocked(res.taskID)
 				continue
 			}
 			mu.Lock()

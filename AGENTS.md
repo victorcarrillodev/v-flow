@@ -88,7 +88,7 @@ golangci-lint run
 # Frontend TS / React / Contratos (Bun + Biome)
 bun run typecheck
 bun run check
-bun test
+bun run test   # Vitest (no usar `bun test`: lanza el runner nativo de Bun, sin jsdom)
 
 # Validación de compilación del binario único y shell Tauri (cuando se toque apps/desktop)
 go build ./cmd/vflow
@@ -180,7 +180,7 @@ Toda tarea debe pasar el motor determinista **`scripts/hooks/verify-task.sh`** (
 
 ### Qué valida automáticamente `verify-task.sh`
 - **Siempre activo (desde Fase 0):** sintaxis JSON/TOML de configs de agentes, paridad MCP (`sync-configs.py --check`), integridad de frontmatter YAML y symlinks de `.agents/skills/`, escaneo de fugas de secretos en texto plano (P5) y aviso de modularidad (> 500 líneas, E2).
-- **Adaptativo al stack del repositorio:** cuando existan `go.mod`, `package.json`, `apps/desktop/src-tauri/Cargo.toml` o `migrations/`, ejecuta automáticamente `go vet ./...`, `go test -race ./...`, `golangci-lint run`, `go build ./cmd/vflow`, `bun run typecheck`, `bun run check`, `bun test`, `cargo check` e inmutabilidad de migraciones ya commiteadas (E4).
+- **Adaptativo al stack del repositorio:** cuando existan `go.mod`, `package.json`, `apps/desktop/src-tauri/Cargo.toml` o `migrations/`, ejecuta automáticamente `go vet ./...`, `go test -race ./...`, `golangci-lint run`, `go build ./cmd/vflow`, `bun run typecheck`, `bun run check`, `bun run test`, `cargo check` e inmutabilidad de migraciones ya commiteadas (E4).
 
 ### Cobertura Cross-Agent de Hooks
 - **Antigravity:** `.agents/hooks.json` (`Stop` → `agent-stop-hook.py --agent antigravity`; `PreToolUse` → `pre-tool-guard.py`).

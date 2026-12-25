@@ -80,7 +80,7 @@
 - Toda lógica de dominio (máquina de estados, DAG, precedencia de scopes, Policy Engine, Capability Resolver) debe desarrollarse con **TDD** (test primero → implementación mínima → refactor).
 - Ninguna tarea de desarrollo se considera completada sin ejecutar y pasar:
   - Backend Go: `go test -race ./...` y `golangci-lint run`.
-  - Frontend / Contratos TS: `bun run typecheck`, `bun run check` (Biome) y `bun test` / Vitest.
+  - Frontend / Contratos TS: `bun run typecheck`, `bun run check` (Biome) y `bun run test` (Vitest).
   - Contract tests cuando se modifique un adaptador o contrato OpenAPI/JSON Schema.
   - Security tests para nuevas superficies de path, comandos, red, secretos o políticas.
 

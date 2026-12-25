@@ -1,10 +1,14 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState } from "react";
+import { CornerDownLeft, Search } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Kbd } from "./Layout.js";
 
 export interface CommandItem {
 	id: string;
 	label: string;
 	group: string;
+	icon?: ReactNode;
+	shortcut?: string;
 	onSelect: () => void;
 }
 
@@ -60,56 +64,71 @@ export function CommandPalette({
 			}}
 		>
 			<Dialog.Portal>
-				<Dialog.Overlay className="fixed inset-0 z-50" style={{ background: "rgba(0,0,0,0.62)" }} />
+				<Dialog.Overlay
+					className="fixed inset-0 z-50 backdrop-blur-[3px]"
+					style={{ background: "var(--vf-scrim)" }}
+				/>
 				<Dialog.Content
 					aria-label={dialogLabel}
-					className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-md shadow-2xl"
+					aria-describedby={undefined}
+					className="vf-animate-in fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-lg"
 					style={{
 						background: "var(--vf-surface)",
 						border: "1px solid var(--vf-border-strong)",
+						boxShadow: "var(--vf-shadow-lg)",
 						color: "var(--vf-text)",
 					}}
 				>
 					<Dialog.Title className="sr-only">{dialogLabel}</Dialog.Title>
-					<input
-						ref={inputRef}
-						type="text"
-						role="combobox"
-						aria-expanded="true"
-						aria-controls="vf-command-list"
-						aria-label={placeholder}
-						value={query}
-						onChange={(e) => {
-							setQuery(e.target.value);
-							setActiveIndex(0);
-						}}
-						onKeyDown={(e) => {
-							if (e.key === "ArrowDown") {
-								e.preventDefault();
-								setActiveIndex((prev) =>
-									filtered.length === 0 ? 0 : (prev + 1) % filtered.length,
-								);
-							} else if (e.key === "ArrowUp") {
-								e.preventDefault();
-								setActiveIndex((prev) =>
-									filtered.length === 0 ? 0 : (prev - 1 + filtered.length) % filtered.length,
-								);
-							} else if (e.key === "Enter") {
-								e.preventDefault();
-								selectItem(filtered[activeIndex]);
-							}
-						}}
-						placeholder={placeholder}
-						className="w-full bg-transparent px-4 py-3 text-sm"
-						style={{
-							borderBottom: "1px solid var(--vf-border)",
-							color: "var(--vf-text)",
-						}}
-					/>
+					<div
+						className="flex items-center gap-2.5 px-3.5"
+						style={{ borderBottom: "1px solid var(--vf-border)" }}
+					>
+						<Search
+							size={15}
+							aria-hidden="true"
+							className="shrink-0"
+							style={{ color: "var(--vf-accent)" }}
+						/>
+						<input
+							ref={inputRef}
+							type="text"
+							role="combobox"
+							aria-expanded="true"
+							aria-controls="vf-command-list"
+							aria-label={placeholder}
+							value={query}
+							onChange={(e) => {
+								setQuery(e.target.value);
+								setActiveIndex(0);
+							}}
+							onKeyDown={(e) => {
+								if (e.key === "ArrowDown") {
+									e.preventDefault();
+									setActiveIndex((prev) =>
+										filtered.length === 0 ? 0 : (prev + 1) % filtered.length,
+									);
+								} else if (e.key === "ArrowUp") {
+									e.preventDefault();
+									setActiveIndex((prev) =>
+										filtered.length === 0 ? 0 : (prev - 1 + filtered.length) % filtered.length,
+									);
+								} else if (e.key === "Enter") {
+									e.preventDefault();
+									selectItem(filtered[activeIndex]);
+								}
+							}}
+							placeholder={placeholder}
+							className="w-full bg-transparent py-3 text-sm outline-none"
+							style={{ color: "var(--vf-text)" }}
+						/>
+						<Kbd>Esc</Kbd>
+					</div>
+
 					<div id="vf-command-list" role="listbox" className="max-h-72 overflow-auto p-2">
 						{filtered.length === 0 ? (
 							<div
-								className="px-3 py-4 text-center text-xs"
+								className="px-3 py-6 text-center text-xs"
 								style={{ color: "var(--vf-text-muted)" }}
 							>
 								{emptyLabel}
@@ -124,24 +143,69 @@ export function CommandPalette({
 										role="option"
 										aria-selected={active}
 										onMouseEnter={() => setActiveIndex(idx)}
-										className="flex w-full cursor-pointer items-center justify-between gap-4 rounded px-3 py-2 text-left text-xs transition-colors"
+										className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-xs transition-colors"
 										style={{
-											color: "var(--vf-text)",
-											background: active ? "var(--vf-surface-elevated)" : "transparent",
+											color: active ? "var(--vf-accent-fg)" : "var(--vf-text)",
+											background: active ? "var(--vf-accent-bg)" : "transparent",
+											border: active
+												? "1px solid var(--vf-accent-border)"
+												: "1px solid transparent",
 										}}
 										onClick={() => selectItem(item)}
 									>
-										<span className="truncate font-medium">{item.label}</span>
-										<span
-											className="vf-mono shrink-0 text-[11px]"
-											style={{ color: "var(--vf-text-muted)" }}
-										>
-											{item.group}
+										<span className="flex min-w-0 items-center gap-2.5">
+											{item.icon && (
+												<span
+													aria-hidden="true"
+													className="shrink-0"
+													style={{ color: active ? "var(--vf-accent)" : "var(--vf-text-muted)" }}
+												>
+													{item.icon}
+												</span>
+											)}
+											<span className="truncate font-medium">{item.label}</span>
+										</span>
+										<span className="flex shrink-0 items-center gap-2">
+											<span
+												className="vf-mono text-[10.5px]"
+												style={{ color: "var(--vf-text-muted)" }}
+											>
+												{item.group}
+											</span>
+											{active && (
+												<CornerDownLeft
+													size={12}
+													aria-hidden="true"
+													style={{ color: "var(--vf-accent)" }}
+												/>
+											)}
 										</span>
 									</button>
 								);
 							})
 						)}
+					</div>
+
+					<div
+						className="flex items-center justify-between px-3.5 py-2 text-[11px]"
+						style={{
+							background: "var(--vf-surface-sunken)",
+							borderTop: "1px solid var(--vf-border-subtle)",
+							color: "var(--vf-text-muted)",
+						}}
+					>
+						<div className="flex items-center gap-3">
+							<span className="inline-flex items-center gap-1">
+								<Kbd>↑</Kbd>
+								<Kbd>↓</Kbd>
+								<span>Navigate</span>
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>↵</Kbd>
+								<span>Select</span>
+							</span>
+						</div>
+						<span className="vf-mono text-[10px]">{filtered.length}</span>
 					</div>
 				</Dialog.Content>
 			</Dialog.Portal>

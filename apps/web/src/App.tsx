@@ -5,6 +5,7 @@ import {
 	type CommandItem,
 	CommandPalette,
 	ErrorAlert,
+	IconWell,
 	SimpleTooltip,
 	Toaster,
 	t,
@@ -12,18 +13,21 @@ import {
 } from "@vflow/ui";
 import {
 	Activity,
-	AlertTriangle,
 	Bot,
 	FolderGit2,
 	GitBranch,
+	Globe,
 	LayoutDashboard,
-	PanelLeft,
-	Search,
+	Moon,
+	ScanSearch,
 	Settings,
+	ShieldAlert,
 	ShieldCheck,
+	Sun,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ApprovalDrawer } from "./components/ApprovalDrawer.js";
+import { AppTopbar } from "./components/AppTopbar.js";
 import { apiClient, type SectionId, useAppStore } from "./store/appStore.js";
 import { bootstrapDaemonConnection } from "./store/daemonConnection.js";
 import { AgentsView } from "./views/AgentsView.js";
@@ -44,20 +48,22 @@ const NAV_ITEMS: Array<{ id: SectionId; key: Parameters<typeof t>[1]; icon: type
 	{ id: "settings", key: "nav_settings", icon: Settings },
 ];
 
-const INVALIDATE_PREFIXES = [
-	"approval.",
-	"capability.",
-	"run.",
-	"task.",
-	"execution.",
-	"verification.",
-	"workspace.",
-];
+const INVALIDATE_KEY_MAP: Record<string, string[][]> = {
+	"approval.": [["approvals"], ["audit"]],
+	"capability.": [["capabilities"], ["approvals"]],
+	"run.": [["runs"], ["run-diff"], ["run-report"]],
+	"task.": [["tasks"]],
+	"execution.": [["executions"]],
+	"verification.": [["run-report"], ["runs"]],
+	"workspace.": [["project-status"], ["run-diff"]],
+	"workflow.": [["workflows"]],
+};
 
 export function App() {
 	const qc = useQueryClient();
 	const {
 		section,
+		theme,
 		locale,
 		sidebarCollapsed,
 		paletteOpen,
@@ -77,7 +83,11 @@ export function App() {
 		pushEvent,
 	} = useAppStore();
 
-	const { data: projects = [], error: projectsErr } = useQuery({
+	const {
+		data: projects = [],
+		isSuccess: projectsLoaded,
+		error: projectsErr,
+	} = useQuery({
 		queryKey: ["projects"],
 		queryFn: () => apiClient.listProjects(),
 	});
@@ -86,6 +96,14 @@ export function App() {
 		queryFn: () => apiClient.listApprovals("pending"),
 		refetchInterval: 5000,
 	});
+	const streamRef = useRef<EventStreamClient | null>(null);
+
+	// Clear stale selectedProjectId from localStorage if that project no longer exists.
+	useEffect(() => {
+		if (projectsLoaded && selectedProjectId && !projects.some((p) => p.id === selectedProjectId)) {
+			setSelectedProjectId("");
+		}
+	}, [projectsLoaded, projects, selectedProjectId, setSelectedProjectId]);
 
 	// Auto-collapse sidebar below 1120px so 960x640 Tauri minWidth stays spacious.
 	useEffect(() => {
@@ -111,114 +129,153 @@ export function App() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [setPaletteOpen]);
 
-	// Real-time WebSocket stream with automatic after_seq reconnection (StrictMode-safe).
+	// Real-time WebSocket stream with debounced targeted query invalidation (StrictMode-safe).
 	useEffect(() => {
 		let cancelled = false;
+		const pendingKeys = new Map<string, string[]>();
+		let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const flushInvalidations = () => {
+			flushTimer = null;
+			if (cancelled || pendingKeys.size === 0) return;
+			const keys = Array.from(pendingKeys.values());
+			pendingKeys.clear();
+			for (const queryKey of keys) {
+				void qc.invalidateQueries({ queryKey });
+			}
+		};
+
 		const stream = new EventStreamClient({
 			urlForAfterSeq: (seq) => apiClient.buildEventsWebSocketUrl(seq),
 			onEvent: (evt) => {
 				pushEvent(evt);
-				if (INVALIDATE_PREFIXES.some((prefix) => evt.type.startsWith(prefix))) {
-					void qc.invalidateQueries();
+				for (const [prefix, keys] of Object.entries(INVALIDATE_KEY_MAP)) {
+					if (evt.type.startsWith(prefix)) {
+						for (const k of keys) {
+							pendingKeys.set(k.join(":"), k);
+						}
+					}
+				}
+				if (pendingKeys.size > 0 && !flushTimer) {
+					flushTimer = setTimeout(flushInvalidations, 150);
 				}
 			},
 			onStateChange: (state) => {
 				if (!cancelled) setWsState(state);
 			},
 		});
+		streamRef.current = stream;
 		const startTimer = setTimeout(() => {
 			if (!cancelled) stream.start();
 		}, 0);
 		return () => {
 			cancelled = true;
 			clearTimeout(startTimer);
+			if (flushTimer) clearTimeout(flushTimer);
+			streamRef.current = null;
 			stream.stop();
 		};
 	}, [pushEvent, qc, setWsState]);
 
 	const retryDaemon = async () => {
-		await bootstrapDaemonConnection(apiClient);
+		const inTauri = typeof window !== "undefined" && "__TAURI__" in window;
+		const ok = await bootstrapDaemonConnection(apiClient);
+		if (inTauri && !ok) {
+			setDaemonError("daemon_bootstrap_failed");
+			return;
+		}
 		setDaemonError(null);
+		streamRef.current?.reconnectNow();
 		await qc.invalidateQueries();
 	};
 
-	const wsLabel =
-		wsState === "open"
-			? t(locale, "ws_connected")
-			: wsState === "connecting"
-				? t(locale, "ws_connecting")
-				: t(locale, "ws_disconnected");
-	const wsDotColor =
-		wsState === "open"
-			? "var(--vf-succeeded)"
-			: wsState === "connecting"
-				? "var(--vf-approval)"
-				: "var(--vf-failed)";
-
-	const paletteItems: CommandItem[] = [
-		...NAV_ITEMS.map((item) => ({
-			id: `nav-${item.id}`,
-			label: t(locale, item.key),
-			group: t(locale, "group_navigation"),
-			onSelect: () => setSection(item.id),
-		})),
-		{
-			id: "act-detect-agents",
-			label: t(locale, "detect_agents"),
-			group: t(locale, "group_actions"),
-			onSelect: () => {
-				void apiClient
-					.detectAgents()
-					.then(() => {
-						toast.success(t(locale, "agents_detected"));
-						void qc.invalidateQueries({ queryKey: ["agents"] });
-					})
-					.catch((err: unknown) =>
-						toast.error(err instanceof Error ? err.message : "Detect failed"),
-					);
+	const paletteItems = useMemo<CommandItem[]>(() => {
+		if (!paletteOpen) return [];
+		return [
+			...NAV_ITEMS.map((item) => {
+				const NavIcon = item.icon;
+				return {
+					id: `nav-${item.id}`,
+					label: t(locale, item.key),
+					group: t(locale, "group_navigation"),
+					icon: <NavIcon size={14} />,
+					onSelect: () => setSection(item.id),
+				};
+			}),
+			{
+				id: "act-detect-agents",
+				label: t(locale, "detect_agents"),
+				group: t(locale, "group_actions"),
+				icon: <Bot size={14} />,
+				onSelect: () => {
+					void apiClient
+						.detectAgents()
+						.then(() => {
+							toast.success(t(locale, "agents_detected"));
+							void qc.invalidateQueries({ queryKey: ["agents"] });
+						})
+						.catch((err: unknown) =>
+							toast.error(err instanceof Error ? err.message : "Detect failed"),
+						);
+				},
 			},
-		},
-		...(selectedProjectId
-			? [
-					{
-						id: "act-scan-caps",
-						label: t(locale, "scan_caps"),
-						group: t(locale, "group_actions"),
-						onSelect: () => {
-							void apiClient
-								.triggerDiscoveryScan(selectedProjectId)
-								.then((res) => {
-									toast.success(
-										`${t(locale, "scan_completed")} (${res.discovered} / ${res.quarantined})`,
+			...(selectedProjectId
+				? [
+						{
+							id: "act-scan-caps",
+							label: t(locale, "scan_caps"),
+							group: t(locale, "group_actions"),
+							icon: <ScanSearch size={14} />,
+							onSelect: () => {
+								void apiClient
+									.triggerDiscoveryScan(selectedProjectId)
+									.then((res) => {
+										toast.success(
+											`${t(locale, "scan_completed")} (${res.discovered} / ${res.quarantined})`,
+										);
+										void qc.invalidateQueries({ queryKey: ["capabilities"] });
+									})
+									.catch((err: unknown) =>
+										toast.error(err instanceof Error ? err.message : "Scan failed"),
 									);
-									void qc.invalidateQueries({ queryKey: ["capabilities"] });
-								})
-								.catch((err: unknown) =>
-									toast.error(err instanceof Error ? err.message : "Scan failed"),
-								);
+							},
 						},
-					},
-				]
-			: []),
-		{
-			id: "act-open-approvals",
-			label: `${t(locale, "pending_approvals_title")} (${approvals.length})`,
-			group: t(locale, "group_actions"),
-			onSelect: () => openApprovalDrawer(approvals[0]?.id ?? null),
-		},
-		{
-			id: "act-theme",
-			label: t(locale, "toggle_theme"),
-			group: t(locale, "group_preferences"),
-			onSelect: toggleTheme,
-		},
-		{
-			id: "act-lang",
-			label: t(locale, "switch_lang"),
-			group: t(locale, "group_preferences"),
-			onSelect: toggleLocale,
-		},
-	];
+					]
+				: []),
+			{
+				id: "act-open-approvals",
+				label: `${t(locale, "pending_approvals_title")} (${approvals.length})`,
+				group: t(locale, "group_actions"),
+				icon: <ShieldAlert size={14} />,
+				onSelect: () => openApprovalDrawer(approvals[0]?.id ?? null),
+			},
+			{
+				id: "act-theme",
+				label: t(locale, "toggle_theme"),
+				group: t(locale, "group_preferences"),
+				icon: theme === "dark" ? <Sun size={14} /> : <Moon size={14} />,
+				onSelect: toggleTheme,
+			},
+			{
+				id: "act-lang",
+				label: t(locale, "switch_lang"),
+				group: t(locale, "group_preferences"),
+				icon: <Globe size={14} />,
+				onSelect: toggleLocale,
+			},
+		];
+	}, [
+		paletteOpen,
+		locale,
+		theme,
+		selectedProjectId,
+		approvals,
+		setSection,
+		openApprovalDrawer,
+		toggleTheme,
+		toggleLocale,
+		qc,
+	]);
 
 	const showDaemonBanner = Boolean(daemonError || projectsErr);
 
@@ -235,94 +292,25 @@ export function App() {
 				{t(locale, "skip_to_main")}
 			</a>
 
-			{/* Topbar 44px */}
-			<header
-				className="flex h-11 shrink-0 items-center justify-between gap-2 px-3"
-				style={{ background: "var(--vf-surface)", borderBottom: "1px solid var(--vf-border)" }}
-			>
-				<div className="flex min-w-0 items-center gap-2">
-					<button
-						type="button"
-						onClick={toggleSidebar}
-						aria-label={t(locale, "collapse_sidebar")}
-						className="cursor-pointer rounded p-1.5 hover:opacity-80"
-						style={{ color: "var(--vf-text-muted)" }}
-					>
-						<PanelLeft size={16} aria-hidden="true" />
-					</button>
-					<span className="text-sm font-bold tracking-tight whitespace-nowrap">
-						{t(locale, "brand")}
-					</span>
-					<select
-						aria-label={t(locale, "active_project")}
-						value={selectedProjectId}
-						onChange={(e) => setSelectedProjectId(e.target.value)}
-						className="vf-mono max-w-44 rounded px-2 py-1 text-xs"
-						style={{
-							background: "var(--vf-surface-elevated)",
-							border: "1px solid var(--vf-border)",
-							color: "var(--vf-text)",
-						}}
-					>
-						<option value="">{t(locale, "all_projects")}</option>
-						{projects.map((p) => (
-							<option key={p.id} value={p.id}>
-								{p.name}
-							</option>
-						))}
-					</select>
-				</div>
-
-				<div className="flex shrink-0 items-center gap-2">
-					<span
-						className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium"
-						style={{
-							background: "var(--vf-surface-elevated)",
-							border: "1px solid var(--vf-border)",
-						}}
-					>
-						<span
-							className={`h-2 w-2 rounded-full ${wsState === "open" ? "" : "animate-pulse"}`}
-							style={{ background: wsDotColor }}
-							aria-hidden="true"
-						/>
-						<span className="hidden sm:inline">{wsLabel}</span>
-					</span>
-
-					{approvals.length > 0 && (
-						<ActionButton
-							variant="amber"
-							ariaLabel={`${approvals.length} ${t(locale, "kpi_approvals")}`}
-							onClick={() => openApprovalDrawer(approvals[0]?.id ?? null)}
-						>
-							<AlertTriangle size={13} aria-hidden="true" />
-							<span className="vf-tabular">{approvals.length}</span>
-						</ActionButton>
-					)}
-
-					<button
-						type="button"
-						onClick={() => setPaletteOpen(true)}
-						className="vf-mono inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-[11px] hover:opacity-80"
-						style={{
-							background: "var(--vf-surface-elevated)",
-							border: "1px solid var(--vf-border)",
-							color: "var(--vf-text-muted)",
-						}}
-					>
-						<Search size={12} aria-hidden="true" />
-						<span>Ctrl+K</span>
-					</button>
-
-					<ActionButton onClick={toggleTheme}>{t(locale, "toggle_theme")}</ActionButton>
-					<ActionButton onClick={toggleLocale}>{t(locale, "toggle_lang")}</ActionButton>
-				</div>
-			</header>
+			<AppTopbar
+				locale={locale}
+				theme={theme}
+				wsState={wsState}
+				selectedProjectId={selectedProjectId}
+				projects={projects}
+				approvals={approvals}
+				onToggleSidebar={toggleSidebar}
+				onSelectProject={setSelectedProjectId}
+				onOpenApprovals={openApprovalDrawer}
+				onOpenPalette={() => setPaletteOpen(true)}
+				onToggleTheme={toggleTheme}
+				onToggleLocale={toggleLocale}
+			/>
 
 			<div className="flex min-h-0 flex-1 overflow-hidden">
 				{/* Collapsible Sidebar */}
 				<aside
-					className="flex shrink-0 flex-col justify-between p-2 transition-all duration-150"
+					className="flex shrink-0 flex-col justify-between p-2.5 transition-all duration-150"
 					style={{
 						width: sidebarCollapsed
 							? "var(--vf-c-sidebar-collapsed-width)"
@@ -343,12 +331,7 @@ export function App() {
 									aria-current={active ? "page" : undefined}
 									aria-label={label}
 									onClick={() => setSection(item.id)}
-									className={`flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-2 text-left text-xs font-medium transition-colors ${sidebarCollapsed ? "justify-center" : ""}`}
-									style={{
-										background: active ? "var(--vf-surface-elevated)" : "transparent",
-										color: active ? "var(--vf-accent)" : "var(--vf-text)",
-										border: active ? "1px solid var(--vf-border)" : "1px solid transparent",
-									}}
+									className={`vf-nav-item w-full cursor-pointer text-left ${active ? "vf-nav-item-active" : ""} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
 								>
 									<Icon size={16} aria-hidden="true" className="shrink-0" />
 									{!sidebarCollapsed && <span className="truncate">{label}</span>}
@@ -365,16 +348,26 @@ export function App() {
 					</nav>
 					{!sidebarCollapsed && (
 						<div
-							className="truncate px-2 py-2 text-[11px]"
-							style={{ color: "var(--vf-text-muted)" }}
+							className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[11px]"
+							style={{
+								background: "var(--vf-surface-elevated)",
+								border: "1px solid var(--vf-border-subtle)",
+								color: "var(--vf-text-muted)",
+							}}
 						>
-							{t(locale, "subtitle")}
+							<ShieldCheck
+								size={13}
+								aria-hidden="true"
+								style={{ color: "var(--vf-succeeded)" }}
+								className="shrink-0"
+							/>
+							<span className="truncate">{t(locale, "subtitle")}</span>
 						</div>
 					)}
 				</aside>
 
 				{/* Main Area */}
-				<main id="vf-main" className="flex min-w-0 flex-1 flex-col overflow-auto">
+				<main id="vf-main" className="vf-canvas-shell flex min-w-0 flex-1 flex-col overflow-auto">
 					{showDaemonBanner && (
 						<div className="px-4 pt-3">
 							<ErrorAlert
@@ -392,17 +385,23 @@ export function App() {
 					{approvals.length > 0 && (
 						<div
 							aria-live="polite"
-							className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-xs font-medium"
+							className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3.5 py-2 text-xs font-medium"
 							style={{
-								background: "var(--vf-approval-tint)",
-								border: "1px solid var(--vf-approval)",
+								background: "var(--vf-approval-bg)",
+								border: "1px solid var(--vf-approval-border)",
 							}}
 						>
-							<span className="vf-tabular">
-								{approvals.length} — {t(locale, "pending_banner")}
-							</span>
+							<div className="flex items-center gap-2.5">
+								<IconWell tone="approval" size="sm">
+									<ShieldAlert size={14} />
+								</IconWell>
+								<span className="vf-tabular">
+									{approvals.length} — {t(locale, "pending_banner")}
+								</span>
+							</div>
 							<ActionButton
 								variant="amber"
+								size="sm"
 								onClick={() => openApprovalDrawer(approvals[0]?.id ?? null)}
 							>
 								{t(locale, "review_now")}
@@ -410,7 +409,7 @@ export function App() {
 						</div>
 					)}
 
-					<div className="min-w-0 flex-1 p-4">
+					<div className="min-w-0 flex-1 p-4 md:p-5">
 						{section === "overview" && <OverviewView />}
 						{section === "projects" && <ProjectsView />}
 						{section === "tasks" && <TasksMonitorView />}

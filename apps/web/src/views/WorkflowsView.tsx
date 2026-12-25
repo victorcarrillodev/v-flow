@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	ActionButton,
-	Panel,
+	PageHeader,
+	SelectInput,
 	StatusBadge,
-	TextArea,
 	TextInput,
 	t,
 	toast,
@@ -19,7 +19,6 @@ import {
 	type RFNodeData,
 	reactFlowToWorkflow,
 	serializeWorkflowYAML,
-	type WorkflowSchema,
 	workflowToReactFlow,
 } from "@vflow/workflow-schema";
 import {
@@ -33,25 +32,16 @@ import {
 	useEdgesState,
 	useNodesState,
 } from "@xyflow/react";
+import { BadgeCheck, Code2, FilePlus2, GitBranch, LayoutGrid, Play, Save } from "lucide-react";
 import { type DragEvent, useCallback, useMemo, useRef, useState } from "react";
-import { VFlowNodeCard, WorkflowInspector } from "../components/WorkflowPanels.js";
+import {
+	DEFAULT_WORKFLOW,
+	VFlowNodeCard,
+	WorkflowInspector,
+	WorkflowNodePalette,
+	WorkflowYamlPanel,
+} from "../components/WorkflowPanels.js";
 import { apiClient, useAppStore } from "../store/appStore.js";
-
-const DEFAULT_WORKFLOW: WorkflowSchema = {
-	schema_version: "1.0",
-	name: "MVP 10-Node Workflow",
-	nodes: NODE_CATALOG.map((entry, i) => ({
-		id: `n${i + 1}`,
-		type: entry.type,
-		label: entry.label,
-		config: { ...entry.defaultConfig },
-	})),
-	edges: NODE_CATALOG.slice(0, -1).map((_, i) => ({
-		id: `e${i + 1}`,
-		source: `n${i + 1}`,
-		target: `n${i + 2}`,
-	})),
-};
 
 export function WorkflowsView() {
 	const qc = useQueryClient();
@@ -72,6 +62,7 @@ export function WorkflowsView() {
 	const nodeCounterRef = useRef(nodes.length + 1);
 
 	const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => apiClient.listProjects() });
+	const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => apiClient.listAgents() });
 	const activeProjectId = selectedProjectId || projectsQ.data?.[0]?.id || "";
 	const workflowsQ = useQuery({
 		queryKey: ["workflows", activeProjectId],
@@ -80,7 +71,6 @@ export function WorkflowsView() {
 
 	const nodeTypes = useMemo(() => ({ vflow: VFlowNodeCard }), []);
 
-	// Overlay live execution status per node from WebSocket stream.
 	const liveNodeStatus = useMemo(() => {
 		const map: Record<string, string> = {};
 		for (let i = liveEvents.length - 1; i >= 0; i--) {
@@ -208,10 +198,16 @@ export function WorkflowsView() {
 	};
 
 	const saveMutation = useMutation({
-		mutationFn: () => {
+		mutationFn: async () => {
 			const schema = reactFlowToWorkflow(nodes as unknown as RFNode[], edges, { name: wfName });
 			const yaml = serializeWorkflowYAML(schema);
 			setYamlText(yaml);
+			if (savedId) {
+				return apiClient.updateWorkflow(savedId, {
+					name: wfName,
+					definition_yaml: yaml,
+				});
+			}
 			return apiClient.createWorkflow({
 				project_id: activeProjectId,
 				name: wfName,
@@ -232,8 +228,11 @@ export function WorkflowsView() {
 		},
 	});
 
+	const ensureSavedId = async () =>
+		!savedId || dirty ? (await saveMutation.mutateAsync()).id : savedId;
+
 	const validateMutation = useMutation({
-		mutationFn: () => apiClient.validateWorkflow(savedId),
+		mutationFn: async () => apiClient.validateWorkflow(await ensureSavedId()),
 		onSuccess: (res) => {
 			const msg = res.valid ? `Valid (${res.order?.length ?? 0} nodes)` : `Invalid: ${res.error}`;
 			setFeedback(msg);
@@ -244,7 +243,7 @@ export function WorkflowsView() {
 	});
 
 	const runMutation = useMutation({
-		mutationFn: () => apiClient.runWorkflow(savedId),
+		mutationFn: async () => apiClient.runWorkflow(await ensureSavedId()),
 		onSuccess: (ex) => {
 			const msg = `Execution ${ex.id.slice(0, 8)}: ${tStatus(locale, ex.status)}`;
 			setFeedback(msg);
@@ -260,115 +259,143 @@ export function WorkflowsView() {
 		},
 	});
 
+	const resetNewWorkflow = () => {
+		const fresh = workflowToReactFlow(DEFAULT_WORKFLOW);
+		setSavedId("");
+		setWfName(DEFAULT_WORKFLOW.name);
+		setNodes(fresh.nodes as Node<RFNodeData>[]);
+		setEdges(fresh.edges);
+		setYamlText(serializeWorkflowYAML(DEFAULT_WORKFLOW));
+		setSelectedNodeId("n1");
+		setSelectedEdgeId("");
+		setDirty(false);
+		setFeedback("");
+	};
+
 	const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 	const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
 
 	return (
 		<div className="flex flex-col gap-3">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2">
-					<h1 className="text-lg font-semibold tracking-tight">{t(locale, "nav_workflows")}</h1>
-					<TextInput
-						aria-label="Workflow name"
-						value={wfName}
-						onChange={(e) => {
-							setWfName(e.target.value);
-							syncYAMLFromGraph(nodes, edges, e.target.value);
-						}}
-						className="w-48"
-					/>
-					<select
-						aria-label={t(locale, "saved_workflows")}
-						value={savedId}
-						onChange={(e) => loadSavedWorkflow(e.target.value)}
-						className="vf-mono rounded-md px-2 py-1.5 text-xs"
+			<PageHeader
+				icon={<GitBranch size={18} />}
+				tone="verifying"
+				title={t(locale, "nav_workflows")}
+				subtitle={t(locale, "workflows_subtitle")}
+				badge={
+					dirty ? <StatusBadge status="partial" label={t(locale, "unsaved_changes")} /> : undefined
+				}
+				actions={
+					<>
+						<ActionButton
+							size="sm"
+							icon={<FilePlus2 size={13} aria-hidden="true" />}
+							onClick={resetNewWorkflow}
+						>
+							{t(locale, "new_workflow")}
+						</ActionButton>
+						<ActionButton
+							size="sm"
+							icon={<LayoutGrid size={13} aria-hidden="true" />}
+							onClick={handleAutoLayout}
+						>
+							{t(locale, "auto_layout")}
+						</ActionButton>
+						<ActionButton
+							size="sm"
+							variant={showYAML ? "primary" : "default"}
+							icon={<Code2 size={13} aria-hidden="true" />}
+							onClick={() => setShowYAML((v) => !v)}
+						>
+							YAML
+						</ActionButton>
+						<ActionButton
+							size="sm"
+							icon={<Save size={13} aria-hidden="true" />}
+							loading={saveMutation.isPending}
+							disabled={!activeProjectId}
+							onClick={() => saveMutation.mutate()}
+						>
+							{t(locale, "save")}
+						</ActionButton>
+						<ActionButton
+							size="sm"
+							icon={<BadgeCheck size={13} aria-hidden="true" />}
+							loading={validateMutation.isPending}
+							disabled={!activeProjectId}
+							onClick={() => validateMutation.mutate()}
+						>
+							{t(locale, "validate")}
+						</ActionButton>
+						<ActionButton
+							size="sm"
+							variant="primary"
+							icon={<Play size={13} aria-hidden="true" />}
+							loading={runMutation.isPending}
+							disabled={!activeProjectId}
+							onClick={() => runMutation.mutate()}
+						>
+							{t(locale, "run")}
+						</ActionButton>
+					</>
+				}
+			/>
+
+			<div className="flex flex-wrap items-center gap-2">
+				<TextInput
+					aria-label="Workflow name"
+					value={wfName}
+					onChange={(e) => {
+						setWfName(e.target.value);
+						syncYAMLFromGraph(nodes, edges, e.target.value);
+					}}
+					className="w-52 font-medium"
+				/>
+				<SelectInput
+					aria-label={t(locale, "saved_workflows")}
+					value={savedId}
+					onChange={(e) => loadSavedWorkflow(e.target.value)}
+					className="vf-mono"
+				>
+					<option value="">{t(locale, "saved_workflows")}...</option>
+					{(workflowsQ.data ?? []).map((wf) => (
+						<option key={wf.id} value={wf.id}>
+							{wf.name}
+						</option>
+					))}
+				</SelectInput>
+				{feedback && (
+					<div
+						role="status"
+						aria-live="polite"
+						className="vf-mono rounded-md px-2.5 py-1 text-xs"
 						style={{
-							background: "var(--vf-surface)",
-							border: "1px solid var(--vf-border)",
-							color: "var(--vf-text)",
+							background: "var(--vf-accent-bg)",
+							border: "1px solid var(--vf-accent-border)",
+							color: "var(--vf-accent-fg)",
 						}}
 					>
-						<option value="">{t(locale, "saved_workflows")}...</option>
-						{(workflowsQ.data ?? []).map((wf) => (
-							<option key={wf.id} value={wf.id}>
-								{wf.name}
-							</option>
-						))}
-					</select>
-					{dirty && <StatusBadge status="partial" label={t(locale, "unsaved_changes")} />}
-				</div>
-				<div className="flex flex-wrap gap-1.5">
-					<ActionButton onClick={handleAutoLayout}>{t(locale, "auto_layout")}</ActionButton>
-					<ActionButton onClick={() => setShowYAML((v) => !v)}>YAML</ActionButton>
-					<ActionButton
-						loading={saveMutation.isPending}
-						disabled={!activeProjectId}
-						onClick={() => saveMutation.mutate()}
-					>
-						{t(locale, "save")}
-					</ActionButton>
-					<ActionButton
-						loading={validateMutation.isPending}
-						disabled={!savedId}
-						onClick={() => validateMutation.mutate()}
-					>
-						{t(locale, "validate")}
-					</ActionButton>
-					<ActionButton
-						variant="primary"
-						loading={runMutation.isPending}
-						disabled={!savedId}
-						onClick={() => runMutation.mutate()}
-					>
-						{t(locale, "run")}
-					</ActionButton>
-				</div>
+						{feedback}
+					</div>
+				)}
 			</div>
 
-			{feedback && (
-				<div
-					role="status"
-					aria-live="polite"
-					className="vf-mono rounded px-3 py-1.5 text-xs"
-					style={{ background: "var(--vf-surface-elevated)", border: "1px solid var(--vf-border)" }}
-				>
-					{feedback}
-				</div>
-			)}
-
-			<div className="grid grid-cols-1 gap-3 md:grid-cols-[176px_1fr_230px]">
-				<Panel title={t(locale, "palette_10_nodes")}>
-					<div className="grid grid-cols-2 gap-1.5 md:grid-cols-1">
-						{NODE_CATALOG.map((entry) => (
-							<button
-								key={entry.type}
-								type="button"
-								draggable
-								onDragStart={(e) => onDragStartPalette(e, entry)}
-								onClick={() => addNodeAt(entry)}
-								className="cursor-grab rounded px-2 py-1.5 text-left text-xs active:cursor-grabbing"
-								style={{
-									background: "var(--vf-surface-elevated)",
-									border: `1px solid ${entry.colorVar}`,
-								}}
-							>
-								<div className="truncate font-medium">{entry.label}</div>
-								<div
-									className="vf-mono truncate text-[10px]"
-									style={{ color: "var(--vf-text-muted)" }}
-								>
-									{entry.type}
-								</div>
-							</button>
-						))}
-					</div>
-				</Panel>
+			<div className="grid grid-cols-1 gap-3 md:grid-cols-[196px_1fr_240px]">
+				<WorkflowNodePalette
+					locale={locale}
+					onDragStart={onDragStartPalette}
+					onAddNode={(entry) => addNodeAt(entry)}
+				/>
 
 				<div
 					role="application"
 					aria-label="Workflow canvas"
-					className="h-[520px] min-h-[420px] overflow-hidden rounded-md md:h-[calc(100vh-200px)]"
-					style={{ border: "1px solid var(--vf-border)", background: "var(--vf-bg)" }}
+					className="h-[520px] min-h-[420px] overflow-hidden rounded-lg md:h-[calc(100vh-225px)]"
+					style={{
+						border: "1px solid var(--vf-border)",
+						background: "var(--vf-surface-sunken)",
+						boxShadow: "var(--vf-shadow-sm)",
+					}}
 					onDragOver={(e) => {
 						e.preventDefault();
 						e.dataTransfer.dropEffect = "move";
@@ -380,14 +407,16 @@ export function WorkflowsView() {
 						nodes={renderedNodes}
 						edges={edges}
 						nodeTypes={nodeTypes}
-						onNodesChange={(changes) => {
-							onNodesChange(changes);
-							setDirty(true);
+						onNodesChange={onNodesChange}
+						onEdgesChange={onEdgesChange}
+						onNodeDragStop={(_, node) => {
+							const next = nodes.map((n) =>
+								n.id === node.id ? { ...n, position: node.position } : n,
+							);
+							syncYAMLFromGraph(next, edges);
 						}}
-						onEdgesChange={(changes) => {
-							onEdgesChange(changes);
-							setDirty(true);
-						}}
+						onNodesDelete={() => setDirty(true)}
+						onEdgesDelete={() => setDirty(true)}
 						onConnect={onConnect}
 						onNodeClick={(_, n) => {
 							setSelectedNodeId(n.id);
@@ -401,17 +430,24 @@ export function WorkflowsView() {
 					>
 						<MiniMap />
 						<Controls />
-						<Background />
+						<Background color="var(--vf-border-strong)" gap={20} size={1.2} />
 					</ReactFlow>
 				</div>
 
 				<WorkflowInspector
 					locale={locale}
+					agents={agentsQ.data ?? []}
 					selectedNode={selectedNode}
 					selectedEdge={selectedEdge}
 					onUpdateEdgeCondition={(edgeId, condition) => {
 						const next = edges.map((ed) => (ed.id === edgeId ? { ...ed, label: condition } : ed));
 						setEdges(next);
+						syncYAMLFromGraph(nodes, next);
+					}}
+					onDeleteEdge={(edgeId) => {
+						const next = edges.filter((ed) => ed.id !== edgeId);
+						setEdges(next);
+						setSelectedEdgeId("");
 						syncYAMLFromGraph(nodes, next);
 					}}
 					onUpdateNodeLabel={(nodeId, label) => {
@@ -430,22 +466,24 @@ export function WorkflowsView() {
 						setNodes(next);
 						syncYAMLFromGraph(next, edges);
 					}}
+					onDeleteNode={(nodeId) => {
+						const nextNodes = nodes.filter((n) => n.id !== nodeId);
+						const nextEdges = edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
+						setNodes(nextNodes);
+						setEdges(nextEdges);
+						setSelectedNodeId("");
+						syncYAMLFromGraph(nextNodes, nextEdges);
+					}}
 				/>
 			</div>
 
 			{showYAML && (
-				<Panel
-					title="Workflow YAML (UI-Agnostic Core Schema)"
-					actions={<ActionButton onClick={applyYAML}>{t(locale, "apply_yaml")}</ActionButton>}
-				>
-					<TextArea
-						aria-label="Workflow YAML editor"
-						value={yamlText}
-						onChange={(e) => setYamlText(e.target.value)}
-						rows={12}
-						className="vf-mono w-full"
-					/>
-				</Panel>
+				<WorkflowYamlPanel
+					locale={locale}
+					yamlText={yamlText}
+					onYamlChange={setYamlText}
+					onApply={applyYAML}
+				/>
 			)}
 		</div>
 	);

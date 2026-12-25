@@ -119,10 +119,12 @@ export function computeAutoLayout(schema: WorkflowSchema): Record<string, NodeLa
 	}
 	const colCounts = new Map<number, number>();
 	for (const n of schema.nodes) {
-		const col = level.get(n.id) ?? 0;
-		const row = colCounts.get(col) ?? 0;
-		colCounts.set(col, row + 1);
-		layout[n.id] = { x: col * 240 + 40, y: row * 120 + 60 };
+		const rawLevel = level.get(n.id) ?? 0;
+		const col = rawLevel % 5;
+		const rowBand = Math.floor(rawLevel / 5);
+		const row = colCounts.get(rawLevel) ?? 0;
+		colCounts.set(rawLevel, row + 1);
+		layout[n.id] = { x: col * 240 + 40, y: (rowBand * 2 + row) * 130 + 60 };
 	}
 	return layout;
 }

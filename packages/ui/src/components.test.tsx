@@ -1,14 +1,57 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AnsiLogConsole, CommandPalette, DiffViewer, StatusBadge, t } from "./index.js";
+import {
+	AnsiLogConsole,
+	CapabilityCategoryIcon,
+	CommandPalette,
+	DiffViewer,
+	IconWell,
+	Kbd,
+	PageHeader,
+	StatCard,
+	StatusBadge,
+	t,
+	VFlowBrandMark,
+	WorkflowNodeIcon,
+} from "./index.js";
 
 describe("@vflow/ui components", () => {
-	it("renders StatusBadge and i18n strings", () => {
-		render(<StatusBadge status="needs_approval" />);
+	it("renders StatusBadge with semantic icon and i18n strings", () => {
+		const { container } = render(<StatusBadge status="needs_approval" />);
 		expect(screen.getByText("needs_approval")).toBeTruthy();
+		expect(container.querySelector("svg")).toBeTruthy();
 		expect(t("en", "nav_overview")).toBe("Overview");
 		expect(t("es", "nav_overview")).toBe("Resumen");
+	});
+
+	it("renders expressive layout, brand mark, and semantic icon primitives", () => {
+		const { container } = render(
+			<div>
+				<VFlowBrandMark />
+				<PageHeader
+					icon={<WorkflowNodeIcon type="agent" />}
+					title="Mission Control"
+					subtitle="Real-time telemetry"
+				/>
+				<StatCard
+					label="Active Tasks"
+					value={12}
+					hint="View tasks"
+					icon={<CapabilityCategoryIcon category="mcp" />}
+					tone="running"
+					highlight
+				/>
+				<IconWell tone="verifying">
+					<Kbd>Ctrl+K</Kbd>
+				</IconWell>
+			</div>,
+		);
+		expect(screen.getByText("Mission Control")).toBeTruthy();
+		expect(screen.getByText("Active Tasks")).toBeTruthy();
+		expect(screen.getByText("12")).toBeTruthy();
+		expect(screen.getByText("Ctrl+K")).toBeTruthy();
+		expect(container.querySelectorAll("svg").length).toBeGreaterThanOrEqual(3);
 	});
 
 	it("toggles DiffViewer between unified and side-by-side", () => {

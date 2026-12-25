@@ -4,7 +4,8 @@ import {
 	EmptyState,
 	ErrorAlert,
 	FieldLabel,
-	ModalDialog,
+	IconWell,
+	PageHeader,
 	Panel,
 	Skeleton,
 	StatusBadge,
@@ -12,9 +13,23 @@ import {
 	TextInput,
 	t,
 	toast,
+	tStatus,
 } from "@vflow/ui";
-import { ArrowUp, FolderGit2, FolderOpen, Trash2 } from "lucide-react";
+import {
+	AlertTriangle,
+	FileCode2,
+	FolderGit2,
+	FolderOpen,
+	GitBranch,
+	GitCommitHorizontal,
+	Layers,
+	Plus,
+	Save,
+	ScanSearch,
+	Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import { DeleteProjectModal, DirectoryExplorerModal } from "../components/ProjectModals.js";
 import { apiClient, useAppStore } from "../store/appStore.js";
 
 type TauriDialogWindow = Window & {
@@ -126,8 +141,7 @@ export function ProjectsView() {
 				}
 				return;
 			} catch (err) {
-				toast.error(err instanceof Error ? err.message : "Folder picker failed");
-				return;
+				toast.warning(err instanceof Error ? err.message : "Native folder picker unavailable");
 			}
 		}
 		setBrowserOpen(true);
@@ -137,9 +151,14 @@ export function ProjectsView() {
 
 	return (
 		<div className="flex flex-col gap-4">
-			<h1 className="text-lg font-semibold tracking-tight">{t(locale, "nav_projects")}</h1>
+			<PageHeader
+				icon={<FolderGit2 size={18} />}
+				tone="accent"
+				title={t(locale, "nav_projects")}
+				subtitle={t(locale, "projects_subtitle")}
+			/>
 
-			<Panel title={t(locale, "register_project")}>
+			<Panel title={t(locale, "register_project")} icon={<Plus size={14} />} tone="accent">
 				<form
 					className="flex flex-col gap-3"
 					onSubmit={(e) => {
@@ -152,9 +171,9 @@ export function ProjectsView() {
 					}}
 				>
 					{formError && <ErrorAlert message={formError} />}
-					<div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr_140px_auto]">
+					<div className="grid grid-cols-1 gap-2.5 md:grid-cols-[180px_1fr_140px_auto]">
 						<div className="flex flex-col gap-1">
-							<FieldLabel htmlFor="proj-name">{t(locale, "project_name_placeholder")}</FieldLabel>
+							<FieldLabel htmlFor="proj-name">{t(locale, "project_name_label")}</FieldLabel>
 							<TextInput
 								id="proj-name"
 								value={name}
@@ -163,7 +182,7 @@ export function ProjectsView() {
 							/>
 						</div>
 						<div className="flex flex-col gap-1">
-							<FieldLabel htmlFor="proj-path">{t(locale, "repo_path_placeholder")}</FieldLabel>
+							<FieldLabel htmlFor="proj-path">{t(locale, "repo_path_label")}</FieldLabel>
 							<div className="flex gap-1.5">
 								<TextInput
 									id="proj-path"
@@ -172,8 +191,10 @@ export function ProjectsView() {
 									placeholder={t(locale, "repo_path_placeholder")}
 									className="vf-mono min-w-0 flex-1"
 								/>
-								<ActionButton onClick={() => void handlePickFolder()}>
-									<FolderOpen size={14} aria-hidden="true" />
+								<ActionButton
+									icon={<FolderOpen size={14} aria-hidden="true" />}
+									onClick={() => void handlePickFolder()}
+								>
 									<span>{t(locale, "select_folder")}</span>
 								</ActionButton>
 							</div>
@@ -189,7 +210,12 @@ export function ProjectsView() {
 							/>
 						</div>
 						<div className="flex items-end">
-							<ActionButton type="submit" variant="primary" loading={registerMutation.isPending}>
+							<ActionButton
+								type="submit"
+								variant="primary"
+								icon={<Plus size={14} aria-hidden="true" />}
+								loading={registerMutation.isPending}
+							>
 								{t(locale, "register_project")}
 							</ActionButton>
 						</div>
@@ -198,7 +224,12 @@ export function ProjectsView() {
 			</Panel>
 
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-				<Panel title={t(locale, "registered_repos")}>
+				<Panel
+					title={t(locale, "registered_repos")}
+					icon={<FolderGit2 size={14} />}
+					tone="accent"
+					count={projects.length}
+				>
 					{projectsQ.isLoading ? (
 						<Skeleton className="h-24 w-full" />
 					) : projectsQ.error ? (
@@ -209,61 +240,76 @@ export function ProjectsView() {
 						/>
 					) : projects.length === 0 ? (
 						<EmptyState
-							icon={<FolderGit2 size={24} />}
+							icon={<FolderGit2 size={20} />}
 							title={t(locale, "empty")}
 							description={t(locale, "no_projects_hint")}
 						/>
 					) : (
 						<ul className="flex flex-col gap-2">
-							{projects.map((p) => (
-								<li
-									key={p.id}
-									className="flex items-center justify-between gap-2 rounded-md p-2.5"
-									style={{
-										background: "var(--vf-surface-elevated)",
-										border: `1px solid ${p.id === activeId ? "var(--vf-accent)" : "var(--vf-border)"}`,
-									}}
-								>
-									<button
-										type="button"
-										className="min-w-0 flex-1 cursor-pointer text-left"
-										onClick={() => setSelectedProjectId(p.id)}
+							{projects.map((p) => {
+								const selected = p.id === activeId;
+								return (
+									<li
+										key={p.id}
+										className="vf-card vf-card-interactive flex items-center justify-between gap-2 p-2.5"
+										style={{
+											borderColor: selected ? "var(--vf-accent)" : undefined,
+											boxShadow: selected ? "0 0 0 1px var(--vf-accent-glow)" : undefined,
+										}}
 									>
-										<div className="text-xs font-semibold">{p.name}</div>
-										<div
-											className="vf-mono truncate text-[11px]"
-											style={{ color: "var(--vf-text-muted)" }}
+										<button
+											type="button"
+											className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+											onClick={() => setSelectedProjectId(p.id)}
 										>
-											{p.repo_path}
+											<IconWell tone={selected ? "accent" : "neutral"} size="sm">
+												<FolderGit2 size={14} />
+											</IconWell>
+											<div className="min-w-0">
+												<div className="truncate text-xs font-semibold">{p.name}</div>
+												<div
+													className="vf-mono truncate text-[11px]"
+													style={{ color: "var(--vf-text-muted)" }}
+												>
+													{p.repo_path}
+												</div>
+											</div>
+										</button>
+										<div className="flex shrink-0 gap-1.5">
+											<ActionButton
+												size="sm"
+												icon={<ScanSearch size={13} aria-hidden="true" />}
+												loading={scanMutation.isPending && scanMutation.variables === p.id}
+												onClick={() => scanMutation.mutate(p.id)}
+											>
+												{t(locale, "scan_caps")}
+											</ActionButton>
+											<ActionButton
+												variant="danger"
+												size="sm"
+												ariaLabel={`${t(locale, "delete")} ${p.name}`}
+												onClick={() => setDeleteTargetId(p.id)}
+											>
+												<Trash2 size={13} aria-hidden="true" />
+											</ActionButton>
 										</div>
-									</button>
-									<div className="flex shrink-0 gap-1.5">
-										<ActionButton
-											loading={scanMutation.isPending && scanMutation.variables === p.id}
-											onClick={() => scanMutation.mutate(p.id)}
-										>
-											{t(locale, "scan_caps")}
-										</ActionButton>
-										<ActionButton
-											variant="danger"
-											ariaLabel={`${t(locale, "delete")} ${p.name}`}
-											onClick={() => setDeleteTargetId(p.id)}
-										>
-											<Trash2 size={13} aria-hidden="true" />
-										</ActionButton>
-									</div>
-								</li>
-							))}
+									</li>
+								);
+							})}
 						</ul>
 					)}
 				</Panel>
 
 				<Panel
 					title={t(locale, "workspace_git_status")}
+					icon={<GitBranch size={14} />}
+					tone={status?.is_dirty ? "approval" : "succeeded"}
 					actions={
 						status && (
 							<ActionButton
 								variant="primary"
+								size="sm"
+								icon={<Save size={13} aria-hidden="true" />}
 								loading={saveConfigMutation.isPending}
 								onClick={() => saveConfigMutation.mutate()}
 							>
@@ -281,34 +327,76 @@ export function ProjectsView() {
 							retryLabel={t(locale, "retry")}
 						/>
 					) : !status ? (
-						<EmptyState title={t(locale, "select_project_hint")} />
+						<EmptyState icon={<GitBranch size={18} />} title={t(locale, "select_project_hint")} />
 					) : (
 						<div className="flex flex-col gap-3 text-xs">
 							<div className="flex flex-wrap items-center gap-2">
-								<span className="vf-mono font-semibold">{status.branch}</span>
+								<span
+									className="vf-mono inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold"
+									style={{
+										background: "var(--vf-surface-elevated)",
+										border: "1px solid var(--vf-border)",
+									}}
+								>
+									<GitBranch size={12} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
+									<span>{status.branch}</span>
+								</span>
 								<StatusBadge
-									status={status.is_dirty ? "needs_approval" : "succeeded"}
-									label={status.is_dirty ? "dirty" : "clean"}
+									status={status.is_dirty ? "dirty" : "clean"}
+									label={tStatus(locale, status.is_dirty ? "dirty" : "clean")}
 								/>
-								<span className="vf-mono" style={{ color: "var(--vf-text-muted)" }}>
-									{status.head_commit.slice(0, 8)}
+								<span
+									className="vf-mono inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px]"
+									style={{
+										background: "var(--vf-surface-elevated)",
+										border: "1px solid var(--vf-border-subtle)",
+										color: "var(--vf-text-muted)",
+									}}
+								>
+									<GitCommitHorizontal size={12} aria-hidden="true" />
+									<span>{status.head_commit.slice(0, 8)}</span>
 								</span>
 							</div>
 
-							<div>
-								<span style={{ color: "var(--vf-text-muted)" }}>Stack: </span>
-								<span className="vf-mono">{status.detected_stack.join(", ")}</span>
+							<div className="flex flex-wrap items-center gap-1.5">
+								<span
+									className="inline-flex items-center gap-1 text-[11px]"
+									style={{ color: "var(--vf-text-muted)" }}
+								>
+									<Layers size={12} aria-hidden="true" />
+									<span>Stack:</span>
+								</span>
+								{status.detected_stack.map((tech) => (
+									<span
+										key={tech}
+										className="vf-mono rounded px-1.5 py-0.5 text-[11px]"
+										style={{
+											background: "var(--vf-accent-bg)",
+											border: "1px solid var(--vf-accent-border)",
+											color: "var(--vf-accent-fg)",
+										}}
+									>
+										{tech}
+									</span>
+								))}
 							</div>
 
 							{status.is_dirty && status.dirty_files.length > 0 && (
 								<div
 									className="rounded-md p-2.5"
 									style={{
-										background: "var(--vf-approval-tint)",
-										border: "1px solid var(--vf-approval)",
+										background: "var(--vf-approval-bg)",
+										border: "1px solid var(--vf-approval-border)",
 									}}
 								>
-									<div className="mb-1 font-semibold">{t(locale, "dirty_tree_warning")}</div>
+									<div className="mb-1.5 flex items-center gap-1.5 font-semibold">
+										<AlertTriangle
+											size={13}
+											aria-hidden="true"
+											style={{ color: "var(--vf-approval-fg)" }}
+										/>
+										<span>{t(locale, "dirty_tree_warning")}</span>
+									</div>
 									<ul className="vf-mono max-h-28 overflow-auto text-[11px]">
 										{status.dirty_files.map((f) => (
 											<li key={f}>{f}</li>
@@ -317,8 +405,13 @@ export function ProjectsView() {
 								</div>
 							)}
 
-							<div className="flex flex-col gap-1">
-								<FieldLabel htmlFor="vflow-config-draft">.vflow/config.yaml</FieldLabel>
+							<div className="flex flex-col gap-1.5">
+								<FieldLabel htmlFor="vflow-config-draft">
+									<span className="inline-flex items-center gap-1.5">
+										<FileCode2 size={12} aria-hidden="true" />
+										<span>.vflow/config.yaml</span>
+									</span>
+								</FieldLabel>
 								<TextArea
 									id="vflow-config-draft"
 									rows={8}
@@ -332,108 +425,28 @@ export function ProjectsView() {
 				</Panel>
 			</div>
 
-			{/* Web Directory Explorer Modal */}
-			<ModalDialog
+			<DirectoryExplorerModal
 				open={browserOpen}
 				onOpenChange={setBrowserOpen}
-				title={t(locale, "directory_explorer")}
-				maxWidthClass="max-w-xl"
-			>
-				<div className="flex flex-col gap-3 text-xs">
-					<div className="flex items-center gap-2">
-						<ActionButton
-							disabled={!dirQ.data?.parent_path}
-							onClick={() => setBrowsePath(dirQ.data?.parent_path ?? "")}
-						>
-							<ArrowUp size={13} aria-hidden="true" />
-							{t(locale, "up_directory")}
-						</ActionButton>
-						<span
-							className="vf-mono min-w-0 flex-1 truncate rounded px-2 py-1"
-							style={{ background: "var(--vf-surface-elevated)" }}
-						>
-							{dirQ.data?.current_path ?? browsePath}
-						</span>
-						<ActionButton
-							variant="primary"
-							onClick={() => {
-								const chosen = dirQ.data?.current_path;
-								if (chosen) {
-									setRepoPath(chosen);
-									if (!name.trim()) {
-										const parts = chosen.split("/").filter(Boolean);
-										setName(parts[parts.length - 1] ?? "");
-									}
-								}
-								setBrowserOpen(false);
-							}}
-						>
-							{t(locale, "select_folder")}
-						</ActionButton>
-					</div>
-
-					{dirQ.isLoading ? (
-						<Skeleton className="h-40 w-full" />
-					) : dirQ.error ? (
-						<ErrorAlert message={dirQ.error.message} />
-					) : (
-						<ul
-							className="max-h-64 overflow-auto rounded-md"
-							style={{ border: "1px solid var(--vf-border)" }}
-						>
-							{(dirQ.data?.entries ?? []).map((entry) => (
-								<li
-									key={entry.path}
-									className="flex items-center justify-between gap-2 px-3 py-2"
-									style={{ borderBottom: "1px solid var(--vf-border)" }}
-								>
-									<button
-										type="button"
-										onClick={() => setBrowsePath(entry.path)}
-										className="vf-mono flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left hover:opacity-80"
-									>
-										<FolderOpen size={14} aria-hidden="true" />
-										<span className="truncate">{entry.name}</span>
-										{entry.is_git_repo && (
-											<StatusBadge status="succeeded" label={t(locale, "git_repo_badge")} />
-										)}
-									</button>
-									<ActionButton
-										onClick={() => {
-											setRepoPath(entry.path);
-											if (!name.trim()) setName(entry.name);
-											setBrowserOpen(false);
-										}}
-									>
-										{t(locale, "confirm")}
-									</ActionButton>
-								</li>
-							))}
-						</ul>
-					)}
-				</div>
-			</ModalDialog>
-
-			{/* Delete Confirmation Dialog */}
-			<ModalDialog
-				open={deleteTargetId !== ""}
-				onOpenChange={(open) => {
-					if (!open) setDeleteTargetId("");
+				locale={locale}
+				browsePath={browsePath}
+				onBrowsePathChange={setBrowsePath}
+				dirData={dirQ.data}
+				isLoading={dirQ.isLoading}
+				error={dirQ.error}
+				onSelectFolder={(chosen, fallbackName) => {
+					setRepoPath(chosen);
+					if (!name.trim() && fallbackName) setName(fallbackName);
 				}}
-				title={t(locale, "delete")}
-				description="This removes the project registration from SQLite without deleting files on disk."
-			>
-				<div className="flex justify-end gap-2">
-					<ActionButton onClick={() => setDeleteTargetId("")}>{t(locale, "cancel")}</ActionButton>
-					<ActionButton
-						variant="danger"
-						loading={deleteMutation.isPending}
-						onClick={() => deleteMutation.mutate(deleteTargetId)}
-					>
-						{t(locale, "confirm")}
-					</ActionButton>
-				</div>
-			</ModalDialog>
+			/>
+
+			<DeleteProjectModal
+				open={deleteTargetId !== ""}
+				onClose={() => setDeleteTargetId("")}
+				locale={locale}
+				loading={deleteMutation.isPending}
+				onConfirm={() => deleteMutation.mutate(deleteTargetId)}
+			/>
 		</div>
 	);
 }

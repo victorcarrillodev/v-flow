@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { create } from "zustand";
+import { IconWell, type SemanticTone, TONE_VARS } from "./Icons.js";
 
 export type ToastVariant = "success" | "error" | "warning" | "info";
 
@@ -19,7 +20,7 @@ export const useToastStore = create<ToastState>((set) => ({
 	items: [],
 	push: (title, variant = "info") => {
 		const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-		set((s) => ({ items: [...s.items.slice(-4), { id, title, variant }] }));
+		set((s) => ({ items: [...s.items.slice(-2), { id, title, variant }] }));
 		setTimeout(() => {
 			set((s) => ({ items: s.items.filter((i) => i.id !== id) }));
 		}, 4500);
@@ -34,6 +35,13 @@ export const toast = {
 	info: (msg: string) => useToastStore.getState().push(msg, "info"),
 };
 
+const VARIANT_TONE: Record<ToastVariant, SemanticTone> = {
+	success: "succeeded",
+	error: "failed",
+	warning: "approval",
+	info: "accent",
+};
+
 export function Toaster() {
 	const { items, dismiss } = useToastStore();
 	if (items.length === 0) return null;
@@ -43,14 +51,8 @@ export function Toaster() {
 			className="fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
 		>
 			{items.map((item) => {
-				const color =
-					item.variant === "success"
-						? "var(--vf-succeeded)"
-						: item.variant === "error"
-							? "var(--vf-failed)"
-							: item.variant === "warning"
-								? "var(--vf-approval)"
-								: "var(--vf-accent)";
+				const tone = VARIANT_TONE[item.variant];
+				const v = TONE_VARS[tone];
 				const Icon =
 					item.variant === "success"
 						? CheckCircle2
@@ -61,20 +63,29 @@ export function Toaster() {
 					<div
 						key={item.id}
 						role={item.variant === "error" ? "alert" : "status"}
-						className="flex items-start gap-2 rounded-md px-3 py-2.5 text-xs shadow-xl"
+						className="vf-animate-in relative flex items-center gap-2.5 overflow-hidden rounded-md py-2.5 pr-2.5 pl-3.5 text-xs"
 						style={{
 							background: "var(--vf-surface-elevated)",
-							border: `1px solid ${color}`,
+							border: `1px solid ${v.border}`,
+							boxShadow: "var(--vf-shadow-md)",
 							color: "var(--vf-text)",
 						}}
 					>
-						<Icon size={15} className="mt-0.5 shrink-0" style={{ color }} aria-hidden="true" />
-						<span className="min-w-0 flex-1 break-words">{item.title}</span>
+						<span
+							aria-hidden="true"
+							className="absolute inset-y-0 left-0 w-[3px]"
+							style={{ background: v.solid }}
+						/>
+						<IconWell tone={tone} size="sm">
+							<Icon size={13} />
+						</IconWell>
+						<span className="min-w-0 flex-1 break-words font-medium">{item.title}</span>
 						<button
 							type="button"
 							aria-label="Dismiss notification"
 							onClick={() => dismiss(item.id)}
-							className="cursor-pointer opacity-70 hover:opacity-100"
+							className="vf-btn vf-btn-ghost p-1"
+							style={{ color: "var(--vf-text-muted)" }}
 						>
 							<X size={13} aria-hidden="true" />
 						</button>

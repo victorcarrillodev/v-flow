@@ -1,3 +1,4 @@
+import { Columns2, FileCode2, FileDiff, Rows3, Terminal } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export interface DiffFileEntry {
@@ -126,16 +127,16 @@ export function DiffViewer({
 			: kind === "del"
 				? "var(--vf-diff-del-bg)"
 				: kind === "hunk"
-					? "var(--vf-surface-elevated)"
+					? "var(--vf-accent-bg)"
 					: "transparent";
 
 	const rowFg = (kind?: ParsedDiffLine["kind"]) =>
 		kind === "add"
-			? "var(--vf-succeeded)"
+			? "var(--vf-succeeded-fg)"
 			: kind === "del"
-				? "var(--vf-failed)"
+				? "var(--vf-failed-fg)"
 				: kind === "hunk"
-					? "var(--vf-accent)"
+					? "var(--vf-accent-fg)"
 					: kind === "meta"
 						? "var(--vf-text-muted)"
 						: "var(--vf-text)";
@@ -152,36 +153,47 @@ export function DiffViewer({
 					borderBottom: "1px solid var(--vf-border)",
 				}}
 			>
-				<span className="vf-mono vf-tabular">
-					{files.length} file(s) changed{selectedFile ? ` — ${selectedFile}` : ""}
+				<span className="vf-mono vf-tabular flex items-center gap-2">
+					<FileDiff size={14} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
+					<span>
+						{files.length} file(s) changed{selectedFile ? ` — ${selectedFile}` : ""}
+					</span>
 				</span>
-				<div className="flex gap-1">
+				<div
+					className="inline-flex gap-1 rounded-md p-0.5"
+					style={{
+						background: "var(--vf-surface-sunken)",
+						border: "1px solid var(--vf-border)",
+					}}
+				>
 					<button
 						type="button"
 						onClick={() => setMode("unified")}
-						className="cursor-pointer rounded px-2 py-1 text-xs font-medium"
+						className="vf-btn px-2 py-1 text-[11px]"
 						style={{
 							background: mode === "unified" ? "var(--vf-accent)" : "transparent",
-							color: mode === "unified" ? "var(--vf-on-accent)" : "var(--vf-text)",
+							color: mode === "unified" ? "var(--vf-accent-on)" : "var(--vf-text-muted)",
 						}}
 					>
-						{unifiedLabel}
+						<Rows3 size={12} aria-hidden="true" />
+						<span>{unifiedLabel}</span>
 					</button>
 					<button
 						type="button"
 						onClick={() => setMode("split")}
-						className="cursor-pointer rounded px-2 py-1 text-xs font-medium"
+						className="vf-btn px-2 py-1 text-[11px]"
 						style={{
 							background: mode === "split" ? "var(--vf-accent)" : "transparent",
-							color: mode === "split" ? "var(--vf-on-accent)" : "var(--vf-text)",
+							color: mode === "split" ? "var(--vf-accent-on)" : "var(--vf-text-muted)",
 						}}
 					>
-						{sideBySideLabel}
+						<Columns2 size={12} aria-hidden="true" />
+						<span>{sideBySideLabel}</span>
 					</button>
 				</div>
 			</div>
 
-			<div className="grid min-h-40 grid-cols-1 md:grid-cols-[220px_1fr]">
+			<div className="grid min-h-40 grid-cols-1 md:grid-cols-[228px_1fr]">
 				<aside
 					className="vf-mono overflow-auto p-2 text-xs"
 					style={{
@@ -190,7 +202,7 @@ export function DiffViewer({
 					}}
 				>
 					{files.length === 0 ? (
-						<div className="p-2" style={{ color: "var(--vf-text-muted)" }}>
+						<div className="p-2 text-[11px]" style={{ color: "var(--vf-text-muted)" }}>
 							{noFilesLabel}
 						</div>
 					) : (
@@ -199,8 +211,8 @@ export function DiffViewer({
 								<button
 									type="button"
 									onClick={() => setSelectedFile("")}
-									className="mb-1 w-full cursor-pointer rounded px-2 py-1 text-left text-[11px] hover:opacity-80"
-									style={{ color: "var(--vf-accent)" }}
+									className="mb-1.5 w-full cursor-pointer rounded px-2 py-1 text-left text-[11px] hover:opacity-80"
+									style={{ color: "var(--vf-accent-fg)", background: "var(--vf-accent-bg)" }}
 								>
 									Show all files
 								</button>
@@ -212,16 +224,19 @@ export function DiffViewer({
 										type="button"
 										key={f.path}
 										onClick={() => setSelectedFile(active ? "" : f.path)}
-										className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left"
+										className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors"
 										style={{
-											background: active ? "var(--vf-surface-elevated)" : "transparent",
-											color: active ? "var(--vf-accent)" : "var(--vf-text)",
+											background: active ? "var(--vf-accent-bg)" : "transparent",
+											color: active ? "var(--vf-accent-fg)" : "var(--vf-text)",
 										}}
 									>
-										<span className="truncate">{f.path}</span>
-										<span className="vf-tabular shrink-0 text-[11px]">
-											<span style={{ color: "var(--vf-succeeded)" }}>+{f.additions}</span>{" "}
-											<span style={{ color: "var(--vf-failed)" }}>-{f.deletions}</span>
+										<span className="flex min-w-0 items-center gap-1.5">
+											<FileCode2 size={12} aria-hidden="true" className="shrink-0 opacity-75" />
+											<span className="truncate">{f.path}</span>
+										</span>
+										<span className="vf-tabular shrink-0 text-[10.5px]">
+											<span style={{ color: "var(--vf-succeeded-fg)" }}>+{f.additions}</span>{" "}
+											<span style={{ color: "var(--vf-failed-fg)" }}>-{f.deletions}</span>
 										</span>
 									</button>
 								);
@@ -235,7 +250,7 @@ export function DiffViewer({
 					style={{ background: "var(--vf-console-bg)" }}
 				>
 					{!patch ? (
-						<div className="p-4" style={{ color: "var(--vf-text-muted)" }}>
+						<div className="p-4 text-[11.5px]" style={{ color: "var(--vf-text-muted)" }}>
 							{emptyLabel}
 						</div>
 					) : mode === "unified" ? (
@@ -246,10 +261,10 @@ export function DiffViewer({
 									className="flex gap-2 px-2 py-0.5 leading-relaxed"
 									style={{ background: rowBg(line.kind), color: rowFg(line.kind) }}
 								>
-									<span className="vf-tabular w-8 shrink-0 text-right opacity-50">
+									<span className="vf-tabular w-8 shrink-0 text-right opacity-45 select-none">
 										{line.oldNum ?? ""}
 									</span>
-									<span className="vf-tabular w-8 shrink-0 text-right opacity-50">
+									<span className="vf-tabular w-8 shrink-0 text-right opacity-45 select-none">
 										{line.newNum ?? ""}
 									</span>
 									<span className="whitespace-pre">{line.text}</span>
@@ -262,7 +277,7 @@ export function DiffViewer({
 								<div
 									key={`s-${row.left?.oldNum ?? "x"}-${row.right?.newNum ?? "x"}-${i}`}
 									className="grid grid-cols-2"
-									style={{ borderBottom: "1px solid var(--vf-border)" }}
+									style={{ borderBottom: "1px solid var(--vf-border-subtle)" }}
 								>
 									<div
 										className="flex gap-2 overflow-hidden px-2 py-0.5"
@@ -272,7 +287,7 @@ export function DiffViewer({
 											borderRight: "1px solid var(--vf-border)",
 										}}
 									>
-										<span className="vf-tabular w-7 shrink-0 text-right opacity-50">
+										<span className="vf-tabular w-7 shrink-0 text-right opacity-45 select-none">
 											{row.left?.oldNum ?? ""}
 										</span>
 										<span className="whitespace-pre">{row.left?.text ?? ""}</span>
@@ -284,7 +299,7 @@ export function DiffViewer({
 											color: rowFg(row.right?.kind),
 										}}
 									>
-										<span className="vf-tabular w-7 shrink-0 text-right opacity-50">
+										<span className="vf-tabular w-7 shrink-0 text-right opacity-45 select-none">
 											{row.right?.newNum ?? ""}
 										</span>
 										<span className="whitespace-pre">{row.right?.text ?? ""}</span>
@@ -307,20 +322,20 @@ interface AnsiSpan {
 
 const ANSI_COLOR_MAP: Record<number, string> = {
 	30: "var(--vf-text-muted)",
-	31: "var(--vf-failed)",
-	32: "var(--vf-succeeded)",
-	33: "var(--vf-approval)",
-	34: "var(--vf-running)",
-	35: "var(--vf-verifying)",
-	36: "var(--vf-accent)",
+	31: "var(--vf-failed-fg)",
+	32: "var(--vf-succeeded-fg)",
+	33: "var(--vf-approval-fg)",
+	34: "var(--vf-running-fg)",
+	35: "var(--vf-verifying-fg)",
+	36: "var(--vf-accent-fg)",
 	37: "var(--vf-console-fg)",
 	90: "var(--vf-text-muted)",
-	91: "var(--vf-failed)",
-	92: "var(--vf-succeeded)",
-	93: "var(--vf-approval)",
-	94: "var(--vf-running)",
-	95: "var(--vf-verifying)",
-	96: "var(--vf-accent)",
+	91: "var(--vf-failed-fg)",
+	92: "var(--vf-succeeded-fg)",
+	93: "var(--vf-approval-fg)",
+	94: "var(--vf-running-fg)",
+	95: "var(--vf-verifying-fg)",
+	96: "var(--vf-accent-fg)",
 	97: "var(--vf-text)",
 };
 
@@ -366,7 +381,6 @@ export function parseAnsiLine(input: string): AnsiSpan[] {
 					}
 				}
 			}
-			// Advance past final CSI byte (non-SGR sequences stripped cleanly without eating text).
 			i = j < input.length ? j + 1 : input.length;
 			continue;
 		}
@@ -385,31 +399,46 @@ export function AnsiLogConsole({
 	waitingLabel?: string;
 }) {
 	return (
-		<pre
-			className="vf-mono m-0 max-h-80 overflow-auto rounded-md p-3 text-xs leading-relaxed"
-			style={{
-				background: "var(--vf-console-bg)",
-				color: "var(--vf-console-fg)",
-				border: "1px solid var(--vf-border)",
-			}}
+		<div
+			className="overflow-hidden rounded-md"
+			style={{ border: "1px solid var(--vf-border)", background: "var(--vf-console-bg)" }}
 		>
-			{lines.length === 0
-				? waitingLabel
-				: lines.map((line, idx) => (
-						<div key={`log-${idx}-${line.slice(0, 16)}`}>
-							{parseAnsiLine(line).map((span, sIdx) => (
-								<span
-									key={`sp-${sIdx}`}
-									style={{
-										color: span.color,
-										fontWeight: span.bold ? 600 : 400,
-									}}
-								>
-									{span.text}
-								</span>
-							))}
-						</div>
-					))}
-		</pre>
+			<div
+				className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+				style={{
+					background: "var(--vf-surface-elevated)",
+					borderBottom: "1px solid var(--vf-border)",
+					color: "var(--vf-text-muted)",
+				}}
+			>
+				<span className="vf-mono flex items-center gap-1.5">
+					<Terminal size={12} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
+					<span>stdout / events</span>
+				</span>
+				<span className="vf-mono vf-tabular">{lines.length} lines</span>
+			</div>
+			<pre
+				className="vf-mono m-0 max-h-80 overflow-auto p-3 text-xs leading-relaxed"
+				style={{ color: "var(--vf-console-fg)" }}
+			>
+				{lines.length === 0
+					? waitingLabel
+					: lines.map((line, idx) => (
+							<div key={`log-${idx}-${line.slice(0, 16)}`}>
+								{parseAnsiLine(line).map((span, sIdx) => (
+									<span
+										key={`sp-${sIdx}`}
+										style={{
+											color: span.color,
+											fontWeight: span.bold ? 600 : 400,
+										}}
+									>
+										{span.text}
+									</span>
+								))}
+							</div>
+						))}
+			</pre>
+		</div>
 	);
 }

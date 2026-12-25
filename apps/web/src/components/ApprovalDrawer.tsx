@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Approval } from "@vflow/api-client";
 import {
 	ActionButton,
+	EmptyState,
 	FieldLabel,
+	SelectInput,
 	SlideDrawer,
 	StatusBadge,
 	TextArea,
@@ -10,6 +12,7 @@ import {
 	toast,
 	tStatus,
 } from "@vflow/ui";
+import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiClient, detectRuntimeActor, useAppStore } from "../store/appStore.js";
 
@@ -45,7 +48,16 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 		onSuccess: () => {
 			toast.success(t(locale, "approval_decided"));
 			setNote("");
-			void qc.invalidateQueries();
+			for (const queryKey of [
+				["approvals"],
+				["executions"],
+				["runs"],
+				["tasks"],
+				["capabilities"],
+				["audit"],
+			]) {
+				void qc.invalidateQueries({ queryKey });
+			}
 			closeApprovalDrawer();
 		},
 		onError: (err) => {
@@ -60,18 +72,25 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 				.filter(Boolean)
 		: [];
 
+	const riskTone =
+		active?.risk_level === "high"
+			? "failed"
+			: active?.risk_level === "medium"
+				? "approval"
+				: "accent";
+
 	return (
 		<SlideDrawer
 			open={approvalDrawerOpen}
 			onOpenChange={(open) => {
 				if (!open) closeApprovalDrawer();
 			}}
+			icon={<ShieldAlert size={16} />}
+			tone="approval"
 			title={t(locale, "approval_drawer_title")}
 		>
 			{!active ? (
-				<p className="text-xs" style={{ color: "var(--vf-text-muted)" }}>
-					{t(locale, "empty")}
-				</p>
+				<EmptyState icon={<ShieldAlert size={18} />} title={t(locale, "empty")} />
 			) : (
 				<div className="flex flex-col gap-4 text-xs">
 					{approvals.length > 1 && (
@@ -79,6 +98,7 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 							{approvals.map((app) => (
 								<ActionButton
 									key={app.id}
+									size="sm"
 									variant={app.id === active.id ? "amber" : "default"}
 									onClick={() => openApprovalDrawer(app.id)}
 								>
@@ -88,32 +108,34 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 						</div>
 					)}
 
-					<div
-						className="flex flex-col gap-2 rounded-md p-3"
-						style={{
-							background: "var(--vf-surface-elevated)",
-							border: "1px solid var(--vf-border)",
-						}}
-					>
+					<div className="vf-card flex flex-col gap-2.5 p-3.5">
 						<div className="flex items-center justify-between gap-2">
 							<span className="vf-mono font-semibold">{active.gate_type}</span>
 							<StatusBadge status={active.status} label={tStatus(locale, active.status)} />
 						</div>
-						<div>
-							<span style={{ color: "var(--vf-text-muted)" }}>Risk: </span>
-							<span className="vf-mono font-semibold">{active.risk_level}</span>
+						<div className="flex items-center gap-2">
+							<span style={{ color: "var(--vf-text-muted)" }}>Risk:</span>
+							<StatusBadge
+								status={
+									riskTone === "failed" ? "failed" : riskTone === "approval" ? "partial" : "ready"
+								}
+								label={active.risk_level}
+							/>
 						</div>
-						<p className="m-0 leading-relaxed">{active.reason}</p>
+						<p className="m-0 leading-relaxed" style={{ color: "var(--vf-text-secondary)" }}>
+							{active.reason}
+						</p>
 					</div>
 
 					{active.payload && Object.keys(active.payload).length > 0 && (
-						<div className="flex flex-col gap-1">
+						<div className="flex flex-col gap-1.5">
 							<FieldLabel>Payload</FieldLabel>
 							<pre
-								className="vf-mono m-0 max-h-48 overflow-auto rounded-md p-2.5 text-[11px]"
+								className="vf-mono m-0 max-h-48 overflow-auto rounded-md p-3 text-[11px]"
 								style={{
 									background: "var(--vf-console-bg)",
 									border: "1px solid var(--vf-border)",
+									color: "var(--vf-console-fg)",
 								}}
 							>
 								{JSON.stringify(active.payload, null, 2)}
@@ -126,23 +148,18 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 							<FieldLabel htmlFor="approval-option">
 								{t(locale, "approval_option_label")}
 							</FieldLabel>
-							<select
+							<SelectInput
 								id="approval-option"
 								value={chosenOption}
 								onChange={(e) => setChosenOption(e.target.value)}
-								className="vf-mono rounded-md px-2.5 py-1.5 text-xs"
-								style={{
-									background: "var(--vf-surface-elevated)",
-									border: "1px solid var(--vf-border)",
-									color: "var(--vf-text)",
-								}}
+								className="vf-mono"
 							>
 								{options.map((opt) => (
 									<option key={opt} value={opt}>
 										{opt}
 									</option>
 								))}
-							</select>
+							</SelectInput>
 						</div>
 					)}
 
@@ -159,7 +176,8 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 
 					<div className="flex gap-2 pt-2">
 						<ActionButton
-							variant="primary"
+							variant="success"
+							icon={<CheckCircle2 size={14} aria-hidden="true" />}
 							loading={decideMutation.isPending}
 							onClick={() => decideMutation.mutate({ id: active.id, decision: "approved" })}
 						>
@@ -167,6 +185,7 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 						</ActionButton>
 						<ActionButton
 							variant="danger"
+							icon={<XCircle size={14} aria-hidden="true" />}
 							loading={decideMutation.isPending}
 							onClick={() => decideMutation.mutate({ id: active.id, decision: "rejected" })}
 						>

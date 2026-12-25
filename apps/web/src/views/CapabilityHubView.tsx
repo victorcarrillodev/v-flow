@@ -2,11 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Capability } from "@vflow/api-client";
 import {
 	ActionButton,
+	CapabilityCategoryIcon,
 	EmptyState,
 	ErrorAlert,
 	FieldLabel,
+	getCapabilityCategoryTone,
+	type I18nKey,
+	IconWell,
 	ModalDialog,
+	PageHeader,
 	Panel,
+	SelectInput,
 	Skeleton,
 	StatusBadge,
 	TextInput,
@@ -14,11 +20,20 @@ import {
 	toast,
 	tStatus,
 } from "@vflow/ui";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, Link2, ScanSearch, Search, ShieldBan, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { apiClient, detectRuntimeActor, useAppStore } from "../store/appStore.js";
 
-const CATEGORIES = ["all", "skill", "project_skill", "hook", "mcp", "rule", "tool", "extension"];
+const CATEGORIES = [
+	"all",
+	"skill",
+	"project_skill",
+	"hook",
+	"mcp",
+	"rule",
+	"tool",
+	"extension",
+] as const;
 
 export function CapabilityHubView() {
 	const qc = useQueryClient();
@@ -28,6 +43,10 @@ export function CapabilityHubView() {
 	const [bindCap, setBindCap] = useState<Capability | null>(null);
 	const [targetType, setTargetType] = useState("project");
 	const [targetId, setTargetId] = useState("");
+
+	const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => apiClient.listProjects() });
+	const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => apiClient.listAgents() });
+	const activeProjectId = selectedProjectId || projectsQ.data?.[0]?.id || "";
 
 	const capsQ = useQuery({
 		queryKey: ["capabilities", selectedProjectId],
@@ -40,7 +59,7 @@ export function CapabilityHubView() {
 	});
 
 	const scanMutation = useMutation({
-		mutationFn: () => apiClient.triggerDiscoveryScan(selectedProjectId),
+		mutationFn: () => apiClient.triggerDiscoveryScan(activeProjectId),
 		onSuccess: (res) => {
 			toast.success(`${t(locale, "scan_completed")} (${res.discovered} / ${res.quarantined})`);
 			void qc.invalidateQueries({ queryKey: ["capabilities"] });
@@ -54,7 +73,9 @@ export function CapabilityHubView() {
 			apiClient.trustCapability(id, { trust_status: status, actor: detectRuntimeActor() }),
 		onSuccess: (cap) => {
 			toast.success(`${cap.name}: ${tStatus(locale, cap.trust_status)}`);
-			void qc.invalidateQueries();
+			void qc.invalidateQueries({ queryKey: ["capabilities"] });
+			void qc.invalidateQueries({ queryKey: ["approvals"] });
+			void qc.invalidateQueries({ queryKey: ["audit"] });
 		},
 		onError: (err) => toast.error(err instanceof Error ? err.message : "Trust update failed"),
 	});
@@ -89,17 +110,24 @@ export function CapabilityHubView() {
 
 	return (
 		<div className="flex flex-col gap-4">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h1 className="text-lg font-semibold tracking-tight">{t(locale, "nav_capabilities")}</h1>
-				<ActionButton
-					variant="primary"
-					disabled={!selectedProjectId}
-					loading={scanMutation.isPending}
-					onClick={() => scanMutation.mutate()}
-				>
-					{t(locale, "scan_caps")}
-				</ActionButton>
-			</div>
+			<PageHeader
+				icon={<ShieldCheck size={18} />}
+				tone="verifying"
+				title={t(locale, "nav_capabilities")}
+				subtitle={t(locale, "capabilities_subtitle")}
+				actions={
+					<ActionButton
+						variant="primary"
+						size="sm"
+						icon={<ScanSearch size={14} aria-hidden="true" />}
+						disabled={!activeProjectId}
+						loading={scanMutation.isPending}
+						onClick={() => scanMutation.mutate()}
+					>
+						{t(locale, "scan_caps")}
+					</ActionButton>
+				}
+			/>
 
 			{capsQ.error && (
 				<ErrorAlert
@@ -111,103 +139,145 @@ export function CapabilityHubView() {
 
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex flex-wrap gap-1.5">
-					{CATEGORIES.map((c) => (
-						<ActionButton
-							key={c}
-							variant={cat === c ? "primary" : "default"}
-							onClick={() => setCat(c)}
-						>
-							{c}
-						</ActionButton>
-					))}
+					{CATEGORIES.map((c) => {
+						const count = c === "all" ? caps.length : caps.filter((x) => x.category === c).length;
+						return (
+							<ActionButton
+								key={c}
+								size="sm"
+								variant={cat === c ? "primary" : "default"}
+								icon={<CapabilityCategoryIcon category={c} size={12} />}
+								onClick={() => setCat(c)}
+							>
+								<span>{t(locale, `cat_${c}` as I18nKey)}</span>
+								<span className="vf-mono vf-tabular opacity-70">({count})</span>
+							</ActionButton>
+						);
+					})}
 				</div>
 				<TextInput
 					aria-label="Filter capabilities"
+					leadingIcon={<Search size={13} />}
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 					placeholder="Search name, ecosystem, path..."
-					className="w-60"
+					className="w-64"
 				/>
 			</div>
 
-			<Panel title={`${t(locale, "nav_capabilities")} (${filtered.length})`}>
+			<Panel
+				title={t(locale, "nav_capabilities")}
+				icon={<ShieldCheck size={14} />}
+				tone="verifying"
+				count={filtered.length}
+				noPadding
+			>
 				{capsQ.isLoading ? (
-					<Skeleton className="h-32 w-full" />
+					<div className="p-4">
+						<Skeleton className="h-32 w-full" />
+					</div>
 				) : filtered.length === 0 ? (
-					<EmptyState
-						icon={<ShieldCheck size={24} />}
-						title={t(locale, "empty")}
-						description={t(locale, "no_capabilities_hint")}
-					/>
+					<div className="p-4">
+						<EmptyState
+							icon={<ShieldCheck size={20} />}
+							title={t(locale, "empty")}
+							description={t(locale, "no_capabilities_hint")}
+						/>
+					</div>
 				) : (
 					<div className="overflow-x-auto">
-						<table className="w-full text-left text-xs">
-							<thead style={{ color: "var(--vf-text-muted)" }}>
+						<table className="vf-table">
+							<thead>
 								<tr>
-									<th className="py-2 pr-3">Name</th>
-									<th className="pr-3">Category</th>
-									<th className="pr-3">Scope</th>
-									<th className="pr-3">Ecosystem</th>
-									<th className="pr-3">Source</th>
-									<th className="pr-3">Trust</th>
-									<th className="pr-3">SHA-256</th>
+									<th>Name</th>
+									<th>Category</th>
+									<th>Scope</th>
+									<th>Ecosystem</th>
+									<th>Source</th>
+									<th>Trust</th>
+									<th>SHA-256</th>
 									<th className="text-right">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
-								{filtered.map((cap) => (
-									<tr key={cap.id} style={{ borderTop: "1px solid var(--vf-border)" }}>
-										<td className="py-2 pr-3 font-medium">{cap.name}</td>
-										<td className="vf-mono pr-3">{cap.category}</td>
-										<td className="vf-mono pr-3">{cap.scope}</td>
-										<td className="vf-mono pr-3">{cap.ecosystem}</td>
-										<td
-											className="vf-mono max-w-48 truncate pr-3"
-											style={{ color: "var(--vf-text-muted)" }}
-											title={cap.source_path}
-										>
-											{cap.source_path}
-										</td>
-										<td className="pr-3">
-											<StatusBadge
-												status={cap.trust_status}
-												label={tStatus(locale, cap.trust_status)}
-											/>
-										</td>
-										<td className="vf-mono pr-3" style={{ color: "var(--vf-text-muted)" }}>
-											{cap.content_sha256.slice(0, 12)}
-											{cap.previous_sha256 && (
-												<span style={{ color: "var(--vf-approval)" }}>
-													{" "}
-													(was {cap.previous_sha256.slice(0, 8)})
+								{filtered.map((cap) => {
+									const tone = getCapabilityCategoryTone(cap.category);
+									return (
+										<tr key={cap.id}>
+											<td className="font-semibold">{cap.name}</td>
+											<td>
+												<span className="vf-mono inline-flex items-center gap-1.5">
+													<IconWell tone={tone} size="xs">
+														<CapabilityCategoryIcon category={cap.category} size={11} />
+													</IconWell>
+													<span>{cap.category}</span>
 												</span>
-											)}
-										</td>
-										<td className="py-2 text-right">
-											<div className="flex justify-end gap-1.5">
-												<ActionButton onClick={() => setBindCap(cap)}>Bind</ActionButton>
-												<ActionButton
-													variant="primary"
-													loading={
-														trustMutation.isPending && trustMutation.variables?.id === cap.id
-													}
-													onClick={() => trustMutation.mutate({ id: cap.id, status: "trusted" })}
-												>
-													{t(locale, "trust")}
-												</ActionButton>
-												<ActionButton
-													variant="danger"
-													loading={
-														trustMutation.isPending && trustMutation.variables?.id === cap.id
-													}
-													onClick={() => trustMutation.mutate({ id: cap.id, status: "blocked" })}
-												>
-													{t(locale, "block")}
-												</ActionButton>
-											</div>
-										</td>
-									</tr>
-								))}
+											</td>
+											<td className="vf-mono">{cap.scope}</td>
+											<td className="vf-mono">{cap.ecosystem}</td>
+											<td
+												className="vf-mono max-w-48 truncate"
+												style={{ color: "var(--vf-text-muted)" }}
+												title={cap.source_path}
+											>
+												{cap.source_path}
+											</td>
+											<td>
+												<StatusBadge
+													status={cap.trust_status}
+													label={tStatus(locale, cap.trust_status)}
+												/>
+											</td>
+											<td className="vf-mono" style={{ color: "var(--vf-text-muted)" }}>
+												{cap.content_sha256.slice(0, 12)}
+												{cap.previous_sha256 && (
+													<span
+														className="inline-flex items-center gap-1 pl-1"
+														style={{ color: "var(--vf-approval-fg)" }}
+													>
+														<ArrowRight size={10} aria-hidden="true" />
+														<span>was {cap.previous_sha256.slice(0, 8)}</span>
+													</span>
+												)}
+											</td>
+											<td className="text-right">
+												<div className="flex justify-end gap-1.5">
+													<ActionButton
+														size="sm"
+														icon={<Link2 size={12} aria-hidden="true" />}
+														onClick={() => setBindCap(cap)}
+													>
+														Bind
+													</ActionButton>
+													<ActionButton
+														size="sm"
+														variant="primary"
+														disabled={cap.trust_status === "trusted"}
+														icon={<ShieldCheck size={12} aria-hidden="true" />}
+														loading={
+															trustMutation.isPending && trustMutation.variables?.id === cap.id
+														}
+														onClick={() => trustMutation.mutate({ id: cap.id, status: "trusted" })}
+													>
+														{t(locale, "trust")}
+													</ActionButton>
+													<ActionButton
+														size="sm"
+														variant="danger"
+														disabled={cap.trust_status === "blocked"}
+														icon={<ShieldBan size={12} aria-hidden="true" />}
+														loading={
+															trustMutation.isPending && trustMutation.variables?.id === cap.id
+														}
+														onClick={() => trustMutation.mutate({ id: cap.id, status: "blocked" })}
+													>
+														{t(locale, "block")}
+													</ActionButton>
+												</div>
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 					</div>
@@ -219,42 +289,82 @@ export function CapabilityHubView() {
 				onOpenChange={(open) => {
 					if (!open) setBindCap(null);
 				}}
+				icon={<Link2 size={15} />}
 				title={`Bindings: ${bindCap?.name ?? ""}`}
 			>
 				<div className="flex flex-col gap-3 text-xs">
+					{bindCap && bindCap.trust_status !== "trusted" && (
+						<div
+							className="rounded-md px-2.5 py-2"
+							style={{
+								background: "var(--vf-approval-bg)",
+								border: "1px solid var(--vf-approval-border)",
+							}}
+						>
+							{t(locale, "bind_trusted_only")}
+						</div>
+					)}
 					<div className="grid grid-cols-[120px_1fr_auto] gap-2">
 						<div>
 							<FieldLabel htmlFor="bind-type">Target type</FieldLabel>
-							<select
+							<SelectInput
 								id="bind-type"
 								value={targetType}
-								onChange={(e) => setTargetType(e.target.value)}
-								className="vf-mono mt-1 w-full rounded px-2 py-1.5 text-xs"
-								style={{
-									background: "var(--vf-surface-elevated)",
-									border: "1px solid var(--vf-border)",
-									color: "var(--vf-text)",
+								onChange={(e) => {
+									setTargetType(e.target.value);
+									setTargetId("");
 								}}
+								className="vf-mono mt-1 w-full"
 							>
 								<option value="project">project</option>
 								<option value="agent">agent</option>
 								<option value="task">task</option>
-							</select>
+							</SelectInput>
 						</div>
 						<div>
 							<FieldLabel htmlFor="bind-target">Target ID</FieldLabel>
-							<TextInput
-								id="bind-target"
-								value={targetId}
-								onChange={(e) => setTargetId(e.target.value)}
-								placeholder={selectedProjectId || "target-id"}
-								className="vf-mono mt-1 w-full"
-							/>
+							{targetType === "project" && (projectsQ.data ?? []).length > 0 ? (
+								<SelectInput
+									id="bind-target"
+									value={targetId}
+									onChange={(e) => setTargetId(e.target.value)}
+									className="vf-mono mt-1 w-full"
+								>
+									<option value="">Select project...</option>
+									{(projectsQ.data ?? []).map((p) => (
+										<option key={p.id} value={p.id}>
+											{p.name} ({p.id.slice(0, 8)})
+										</option>
+									))}
+								</SelectInput>
+							) : targetType === "agent" && (agentsQ.data ?? []).length > 0 ? (
+								<SelectInput
+									id="bind-target"
+									value={targetId}
+									onChange={(e) => setTargetId(e.target.value)}
+									className="vf-mono mt-1 w-full"
+								>
+									<option value="">Select agent...</option>
+									{(agentsQ.data ?? []).map((a) => (
+										<option key={a.id} value={a.id}>
+											{a.name} ({a.id})
+										</option>
+									))}
+								</SelectInput>
+							) : (
+								<TextInput
+									id="bind-target"
+									value={targetId}
+									onChange={(e) => setTargetId(e.target.value)}
+									placeholder={activeProjectId || "target-id"}
+									className="vf-mono mt-1 w-full"
+								/>
+							)}
 						</div>
 						<div className="flex items-end">
 							<ActionButton
 								variant="primary"
-								disabled={!targetId.trim()}
+								disabled={!targetId.trim() || bindCap?.trust_status !== "trusted"}
 								loading={bindMutation.isPending}
 								onClick={() => bindMutation.mutate()}
 							>
@@ -265,15 +375,11 @@ export function CapabilityHubView() {
 					{bindingsQ.isLoading ? (
 						<Skeleton className="h-12 w-full" />
 					) : (bindingsQ.data ?? []).length === 0 ? (
-						<EmptyState title={t(locale, "empty")} />
+						<EmptyState icon={<Link2 size={18} />} title={t(locale, "empty")} />
 					) : (
-						<ul className="vf-mono flex flex-col gap-1">
+						<ul className="vf-mono flex flex-col gap-1.5">
 							{(bindingsQ.data ?? []).map((b) => (
-								<li
-									key={b.id}
-									className="rounded px-2 py-1"
-									style={{ background: "var(--vf-surface-elevated)" }}
-								>
+								<li key={b.id} className="vf-card px-2.5 py-1.5">
 									{b.target_type}:{b.target_id} ({b.enabled ? "enabled" : "disabled"})
 								</li>
 							))}

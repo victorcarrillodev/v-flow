@@ -4,6 +4,6 @@
 	"version": "0.1.0",
 	"scripts": {
 		"dev": "../../scripts/dev/desktop-dev.sh",
-		"build": "bun run --cwd ../web build && cargo build --release --manifest-path src-tauri/Cargo.toml"
+		"build": "bun run --cwd ../web build && cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml"
 	}
 }

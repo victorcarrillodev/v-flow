@@ -71,7 +71,12 @@ fi
 
 # 2. Reuse running Vite dev server or start it locally.
 if curl -sf "${WEB_URL}" >/dev/null 2>&1; then
-	echo "[desktop-dev] Reusing running Vite dev server at ${WEB_URL}"
+	if curl -sf "${WEB_URL}" | grep -q "V-Flow"; then
+		echo "[desktop-dev] Reusing running Vite dev server at ${WEB_URL}"
+	else
+		echo "[desktop-dev] ERROR: port ${WEB_PORT} is already in use by a non-V-Flow server" >&2
+		exit 1
+	fi
 else
 	echo "[desktop-dev] Starting Vite dev server at ${WEB_URL}..."
 	VFLOW_DAEMON_URL="$DAEMON_URL" bun run --cwd apps/web dev -- --host 127.0.0.1 --port "$WEB_PORT" --strictPort &
@@ -98,4 +103,5 @@ fi
 # 3. Run Tauri desktop shell in foreground so trap cleanup runs on exit.
 echo "[desktop-dev] Launching Tauri 2 desktop window..."
 export VFLOW_DAEMON_URL="$DAEMON_URL"
+export VFLOW_BIN="$ROOT_DIR/bin/vflow"
 cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml

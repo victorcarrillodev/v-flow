@@ -1,6 +1,10 @@
 // Minimal Tauri 2 desktop shell — zero business logic resides in Rust (Constitution P2).
 use std::fs;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 47890;
@@ -118,6 +122,95 @@ fn resolve_daemon_base_url(config_dir: &Path, env_override: Option<&str>) -> Res
     }
 }
 
+fn parse_host_port_from_url(base_url: &str) -> Result<(String, u16), String> {
+    let without_scheme = base_url
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("unsupported daemon URL scheme: {base_url}"))?;
+    let authority = without_scheme.split('/').next().unwrap_or("");
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (host, port_part) = rest
+            .split_once(']')
+            .ok_or_else(|| format!("invalid IPv6 daemon URL: {base_url}"))?;
+        let port = port_part
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(DEFAULT_PORT);
+        return Ok((host.to_string(), port));
+    }
+    if let Some((host, port_str)) = authority.rsplit_once(':') {
+        let port = port_str
+            .parse::<u16>()
+            .map_err(|_| format!("invalid port in daemon URL: {base_url}"))?;
+        return Ok((host.to_string(), port));
+    }
+    Ok((authority.to_string(), DEFAULT_PORT))
+}
+
+fn check_daemon_health(base_url: &str) -> bool {
+    let Ok((host, port)) = parse_host_port_from_url(base_url) else {
+        return false;
+    };
+    let lookup_host = if host == "localhost" { "127.0.0.1" } else { &host };
+    let Ok(addrs) = (lookup_host, port).to_socket_addrs() else {
+        return false;
+    };
+    let Some(addr): Option<SocketAddr> = addrs.into_iter().next() else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
+    let req = format!("GET /api/v1/health HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    match stream.read(&mut buf) {
+        Ok(n) if n > 0 => {
+            let head = String::from_utf8_lossy(&buf[..n]);
+            head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+        }
+        _ => false,
+    }
+}
+
+fn resolve_vflow_binary(env_override: Option<&str>) -> Option<PathBuf> {
+    if let Some(raw) = env_override {
+        let p = PathBuf::from(raw.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("vflow");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    let manifest_bin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("..")
+        .join("bin")
+        .join("vflow");
+    if manifest_bin.is_file() {
+        return Some(manifest_bin);
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("vflow");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 fn load_daemon_connection(
     config_dir: &Path,
     env_override: Option<&str>,
@@ -133,22 +226,79 @@ fn load_daemon_connection(
     Ok(DaemonConnection { base_url, token })
 }
 
-#[tauri::command]
-fn get_daemon_connection() -> Result<DaemonConnection, String> {
-    let config_dir = resolve_config_dir()?;
-    let env_override = std::env::var("VFLOW_DAEMON_URL").ok();
-    load_daemon_connection(&config_dir, env_override.as_deref())
+fn ensure_daemon_running_and_connect(
+    config_dir: &Path,
+    env_override: Option<&str>,
+    vflow_bin_override: Option<&str>,
+) -> Result<DaemonConnection, String> {
+    let base_url = resolve_daemon_base_url(config_dir, env_override)?;
+    if check_daemon_health(&base_url) {
+        if let Ok(conn) = load_daemon_connection(config_dir, env_override) {
+            return Ok(conn);
+        }
+    }
+
+    let bin = resolve_vflow_binary(vflow_bin_override).ok_or_else(|| {
+        "vflow daemon is not running and vflow binary could not be located".to_string()
+    })?;
+    let (host, port) = parse_host_port_from_url(&base_url)?;
+
+    Command::new(&bin)
+        .args(["daemon", "--host", &host, "--port", &port.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("failed to spawn {}: {err}", bin.display()))?;
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        if check_daemon_health(&base_url) {
+            if let Ok(conn) = load_daemon_connection(config_dir, env_override) {
+                return Ok(conn);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+
+    load_daemon_connection(config_dir, env_override)
 }
 
 #[tauri::command]
-fn pick_project_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn get_daemon_connection() -> Result<DaemonConnection, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let config_dir = resolve_config_dir()?;
+        let env_override = std::env::var("VFLOW_DAEMON_URL").ok();
+        let bin_override = std::env::var("VFLOW_BIN").ok();
+        ensure_daemon_running_and_connect(
+            &config_dir,
+            env_override.as_deref(),
+            bin_override.as_deref(),
+        )
+    })
+    .await
+    .map_err(|err| format!("daemon connection task failed: {err}"))?
+}
+
+#[tauri::command]
+async fn pick_project_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
-    let folder = app
-        .dialog()
-        .file()
-        .set_title("Select Git repository folder")
-        .blocking_pick_folder();
-    Ok(folder.map(|p| p.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app
+            .dialog()
+            .file()
+            .set_title("Select Git repository folder")
+            .blocking_pick_folder();
+        folder
+            .map(|fp| {
+                fp.clone()
+                    .into_path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| fp.to_string())
+            })
+    })
+    .await
+    .map_err(|err| format!("folder picker task failed: {err}"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -248,5 +398,30 @@ mod tests {
 
         fs::write(dir.0.join("auth.token"), "   \n").unwrap();
         assert!(load_daemon_connection(&dir.0, None).is_err());
+    }
+
+    #[test]
+    fn parses_host_and_port_for_ipv4_localhost_and_ipv6() {
+        assert_eq!(
+            parse_host_port_from_url("http://127.0.0.1:47890").unwrap(),
+            ("127.0.0.1".to_string(), 47890)
+        );
+        assert_eq!(
+            parse_host_port_from_url("http://localhost:49123").unwrap(),
+            ("localhost".to_string(), 49123)
+        );
+        assert_eq!(
+            parse_host_port_from_url("http://[::1]:47890").unwrap(),
+            ("::1".to_string(), 47890)
+        );
+    }
+
+    #[test]
+    fn resolves_vflow_binary_from_override() {
+        let dir = TempDir::new("bin-override");
+        let fake_bin = dir.0.join("vflow");
+        fs::write(&fake_bin, "#!/bin/sh\n").unwrap();
+        let resolved = resolve_vflow_binary(fake_bin.to_str());
+        assert_eq!(resolved, Some(fake_bin));
     }
 }

@@ -78,7 +78,7 @@ export function WorkflowNodePalette({
 							draggable
 							onDragStart={(e) => onDragStart(e, entry)}
 							onClick={() => onAddNode(entry)}
-							className="vf-card vf-card-interactive flex cursor-grab items-center gap-2 px-2 py-1.5 text-left text-xs active:cursor-grabbing"
+							className="vf-card vf-card-interactive flex cursor-grab items-center gap-2 px-2.5 py-2 text-left text-sm active:cursor-grabbing"
 							style={{ borderLeft: `2.5px solid ${v.solid}` }}
 						>
 							<IconWell tone={tone} size="xs">
@@ -86,10 +86,7 @@ export function WorkflowNodePalette({
 							</IconWell>
 							<div className="min-w-0 flex-1">
 								<div className="truncate font-medium">{entry.label}</div>
-								<div
-									className="vf-mono truncate text-[10px]"
-									style={{ color: "var(--vf-text-muted)" }}
-								>
+								<div className="vf-mono truncate text-xs" style={{ color: "var(--vf-text-muted)" }}>
 									{entry.type}
 								</div>
 							</div>
@@ -134,10 +131,10 @@ export function VFlowNodeCard({ data, selected }: NodeProps<Node<RFNodeData>>) {
 					<WorkflowNodeIcon type={data.nodeType} size={13} />
 				</IconWell>
 				<div className="min-w-0 flex-1">
-					<div className="vf-mono text-[10px] font-semibold uppercase" style={{ color: v.fg }}>
+					<div className="vf-mono text-xs font-semibold uppercase" style={{ color: v.fg }}>
 						{data.nodeType}
 					</div>
-					<div className="truncate text-xs font-semibold">{data.label}</div>
+					<div className="truncate text-sm font-semibold">{data.label}</div>
 				</div>
 			</div>
 			{configEntries.length > 0 && (
@@ -145,7 +142,7 @@ export function VFlowNodeCard({ data, selected }: NodeProps<Node<RFNodeData>>) {
 					{configEntries.map(([k, val]) => (
 						<span
 							key={k}
-							className="vf-mono max-w-40 truncate rounded px-1.5 py-0.5 text-[10px]"
+							className="vf-mono max-w-44 truncate rounded px-1.5 py-0.5 text-xs"
 							style={{
 								background: "var(--vf-surface-sunken)",
 								border: "1px solid var(--vf-border-subtle)",
@@ -204,9 +201,9 @@ export function WorkflowInspector({
 			tone={nodeTone}
 		>
 			{selectedEdge ? (
-				<div className="flex flex-col gap-2.5 text-xs">
+				<div className="flex flex-col gap-2.5 text-sm">
 					<div
-						className="vf-mono flex items-center gap-1.5 rounded px-2 py-1.5 text-[11px]"
+						className="vf-mono flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[13px]"
 						style={{
 							background: "var(--vf-surface-elevated)",
 							border: "1px solid var(--vf-border-subtle)",
@@ -238,13 +235,13 @@ export function WorkflowInspector({
 					</ActionButton>
 				</div>
 			) : !selectedNode ? (
-				<p className="text-xs leading-relaxed" style={{ color: "var(--vf-text-muted)" }}>
+				<p className="text-sm leading-relaxed" style={{ color: "var(--vf-text-muted)" }}>
 					Select a node or edge to inspect properties.
 				</p>
 			) : (
-				<div className="flex flex-col gap-2.5 text-xs">
+				<div className="flex flex-col gap-2.5 text-sm">
 					<div
-						className="vf-mono rounded px-2 py-1.5 text-[11px]"
+						className="vf-mono rounded px-2.5 py-1.5 text-[13px]"
 						style={{
 							background: "var(--vf-surface-elevated)",
 							border: "1px solid var(--vf-border-subtle)",

@@ -147,7 +147,7 @@ export function DiffViewer({
 			style={{ border: "1px solid var(--vf-border)" }}
 		>
 			<div
-				className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+				className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[13.5px]"
 				style={{
 					background: "var(--vf-surface-elevated)",
 					borderBottom: "1px solid var(--vf-border)",
@@ -169,7 +169,7 @@ export function DiffViewer({
 					<button
 						type="button"
 						onClick={() => setMode("unified")}
-						className="vf-btn px-2 py-1 text-[11px]"
+						className="vf-btn px-2.5 py-1 text-xs"
 						style={{
 							background: mode === "unified" ? "var(--vf-accent)" : "transparent",
 							color: mode === "unified" ? "var(--vf-accent-on)" : "var(--vf-text-muted)",
@@ -181,7 +181,7 @@ export function DiffViewer({
 					<button
 						type="button"
 						onClick={() => setMode("split")}
-						className="vf-btn px-2 py-1 text-[11px]"
+						className="vf-btn px-2.5 py-1 text-xs"
 						style={{
 							background: mode === "split" ? "var(--vf-accent)" : "transparent",
 							color: mode === "split" ? "var(--vf-accent-on)" : "var(--vf-text-muted)",
@@ -195,14 +195,14 @@ export function DiffViewer({
 
 			<div className="grid min-h-40 grid-cols-1 md:grid-cols-[228px_1fr]">
 				<aside
-					className="vf-mono overflow-auto p-2 text-xs"
+					className="vf-mono overflow-auto p-2 text-[13px]"
 					style={{
 						background: "var(--vf-surface)",
 						borderRight: "1px solid var(--vf-border)",
 					}}
 				>
 					{files.length === 0 ? (
-						<div className="p-2 text-[11px]" style={{ color: "var(--vf-text-muted)" }}>
+						<div className="p-2 text-xs" style={{ color: "var(--vf-text-muted)" }}>
 							{noFilesLabel}
 						</div>
 					) : (
@@ -211,7 +211,7 @@ export function DiffViewer({
 								<button
 									type="button"
 									onClick={() => setSelectedFile("")}
-									className="mb-1.5 w-full cursor-pointer rounded px-2 py-1 text-left text-[11px] hover:opacity-80"
+									className="mb-1.5 w-full cursor-pointer rounded px-2 py-1 text-left text-xs hover:opacity-80"
 									style={{ color: "var(--vf-accent-fg)", background: "var(--vf-accent-bg)" }}
 								>
 									Show all files
@@ -234,7 +234,7 @@ export function DiffViewer({
 											<FileCode2 size={12} aria-hidden="true" className="shrink-0 opacity-75" />
 											<span className="truncate">{f.path}</span>
 										</span>
-										<span className="vf-tabular shrink-0 text-[10.5px]">
+										<span className="vf-tabular shrink-0 text-xs">
 											<span style={{ color: "var(--vf-succeeded-fg)" }}>+{f.additions}</span>{" "}
 											<span style={{ color: "var(--vf-failed-fg)" }}>-{f.deletions}</span>
 										</span>
@@ -246,11 +246,11 @@ export function DiffViewer({
 				</aside>
 
 				<div
-					className="vf-mono overflow-auto text-xs"
+					className="vf-mono overflow-auto text-[13px]"
 					style={{ background: "var(--vf-console-bg)" }}
 				>
 					{!patch ? (
-						<div className="p-4 text-[11.5px]" style={{ color: "var(--vf-text-muted)" }}>
+						<div className="p-4 text-[13px]" style={{ color: "var(--vf-text-muted)" }}>
 							{emptyLabel}
 						</div>
 					) : mode === "unified" ? (
@@ -404,7 +404,7 @@ export function AnsiLogConsole({
 			style={{ border: "1px solid var(--vf-border)", background: "var(--vf-console-bg)" }}
 		>
 			<div
-				className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+				className="flex items-center justify-between px-3 py-1.5 text-xs"
 				style={{
 					background: "var(--vf-surface-elevated)",
 					borderBottom: "1px solid var(--vf-border)",
@@ -418,7 +418,7 @@ export function AnsiLogConsole({
 				<span className="vf-mono vf-tabular">{lines.length} lines</span>
 			</div>
 			<pre
-				className="vf-mono m-0 max-h-80 overflow-auto p-3 text-xs leading-relaxed"
+				className="vf-mono m-0 max-h-80 overflow-auto p-3 text-[13px] leading-relaxed"
 				style={{ color: "var(--vf-console-fg)" }}
 			>
 				{lines.length === 0

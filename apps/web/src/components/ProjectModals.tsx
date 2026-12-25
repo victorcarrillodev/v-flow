@@ -41,7 +41,7 @@ export function DirectoryExplorerModal({
 			icon={<FolderOpen size={15} />}
 			maxWidthClass="max-w-xl"
 		>
-			<div className="flex flex-col gap-3 text-xs">
+			<div className="flex flex-col gap-3 text-[15px]">
 				<div className="flex items-center gap-2">
 					<ActionButton
 						size="sm"

@@ -348,7 +348,7 @@ export function App() {
 					</nav>
 					{!sidebarCollapsed && (
 						<div
-							className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[11px]"
+							className="flex items-center gap-2 rounded-md px-2.5 py-2 text-xs"
 							style={{
 								background: "var(--vf-surface-elevated)",
 								border: "1px solid var(--vf-border-subtle)",
@@ -385,7 +385,7 @@ export function App() {
 					{approvals.length > 0 && (
 						<div
 							aria-live="polite"
-							className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3.5 py-2 text-xs font-medium"
+							className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3.5 py-2 text-sm font-medium"
 							style={{
 								background: "var(--vf-approval-bg)",
 								border: "1px solid var(--vf-approval-border)",

@@ -48,7 +48,7 @@ export function Toaster() {
 	return (
 		<div
 			aria-live="polite"
-			className="fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+			className="fixed right-4 bottom-4 z-50 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2"
 		>
 			{items.map((item) => {
 				const tone = VARIANT_TONE[item.variant];
@@ -63,7 +63,7 @@ export function Toaster() {
 					<div
 						key={item.id}
 						role={item.variant === "error" ? "alert" : "status"}
-						className="vf-animate-in relative flex items-center gap-2.5 overflow-hidden rounded-md py-2.5 pr-2.5 pl-3.5 text-xs"
+						className="vf-animate-in relative flex items-center gap-2.5 overflow-hidden rounded-md py-2.5 pr-2.5 pl-3.5 text-sm"
 						style={{
 							background: "var(--vf-surface-elevated)",
 							border: `1px solid ${v.border}`,

@@ -266,9 +266,9 @@ export function ProjectsView() {
 												<FolderGit2 size={14} />
 											</IconWell>
 											<div className="min-w-0">
-												<div className="truncate text-xs font-semibold">{p.name}</div>
+												<div className="truncate text-[15px] font-semibold">{p.name}</div>
 												<div
-													className="vf-mono truncate text-[11px]"
+													className="vf-mono truncate text-[13px]"
 													style={{ color: "var(--vf-text-muted)" }}
 												>
 													{p.repo_path}
@@ -329,10 +329,10 @@ export function ProjectsView() {
 					) : !status ? (
 						<EmptyState icon={<GitBranch size={18} />} title={t(locale, "select_project_hint")} />
 					) : (
-						<div className="flex flex-col gap-3 text-xs">
+						<div className="flex flex-col gap-3 text-[15px]">
 							<div className="flex flex-wrap items-center gap-2">
 								<span
-									className="vf-mono inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold"
+									className="vf-mono inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-semibold"
 									style={{
 										background: "var(--vf-surface-elevated)",
 										border: "1px solid var(--vf-border)",
@@ -346,7 +346,7 @@ export function ProjectsView() {
 									label={tStatus(locale, status.is_dirty ? "dirty" : "clean")}
 								/>
 								<span
-									className="vf-mono inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px]"
+									className="vf-mono inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[13px]"
 									style={{
 										background: "var(--vf-surface-elevated)",
 										border: "1px solid var(--vf-border-subtle)",
@@ -360,7 +360,7 @@ export function ProjectsView() {
 
 							<div className="flex flex-wrap items-center gap-1.5">
 								<span
-									className="inline-flex items-center gap-1 text-[11px]"
+									className="inline-flex items-center gap-1 text-[13px]"
 									style={{ color: "var(--vf-text-muted)" }}
 								>
 									<Layers size={12} aria-hidden="true" />
@@ -369,7 +369,7 @@ export function ProjectsView() {
 								{status.detected_stack.map((tech) => (
 									<span
 										key={tech}
-										className="vf-mono rounded px-1.5 py-0.5 text-[11px]"
+										className="vf-mono rounded px-2 py-0.5 text-xs"
 										style={{
 											background: "var(--vf-accent-bg)",
 											border: "1px solid var(--vf-accent-border)",
@@ -397,7 +397,7 @@ export function ProjectsView() {
 										/>
 										<span>{t(locale, "dirty_tree_warning")}</span>
 									</div>
-									<ul className="vf-mono max-h-28 overflow-auto text-[11px]">
+									<ul className="vf-mono max-h-28 overflow-auto text-[13px]">
 										{status.dirty_files.map((f) => (
 											<li key={f}>{f}</li>
 										))}

@@ -92,7 +92,7 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 			{!active ? (
 				<EmptyState icon={<ShieldAlert size={18} />} title={t(locale, "empty")} />
 			) : (
-				<div className="flex flex-col gap-4 text-xs">
+				<div className="flex flex-col gap-4 text-[15px]">
 					{approvals.length > 1 && (
 						<div className="flex flex-wrap gap-1.5">
 							{approvals.map((app) => (

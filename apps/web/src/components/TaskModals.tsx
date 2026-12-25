@@ -169,7 +169,7 @@ export function IntegrateRunModal({
 			icon={<GitMerge size={15} />}
 			title={t(locale, "integrate")}
 		>
-			<div className="flex flex-col gap-3 text-xs">
+			<div className="flex flex-col gap-3 text-[15px]">
 				<div className="flex flex-col gap-1">
 					<FieldLabel htmlFor="int-mode">Mode</FieldLabel>
 					<SelectInput

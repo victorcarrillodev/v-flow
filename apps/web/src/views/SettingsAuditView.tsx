@@ -83,7 +83,7 @@ export function SettingsAuditView() {
 
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 				<Panel title={t(locale, "prefs_security")} icon={<Lock size={14} />} tone="accent">
-					<div className="flex flex-col gap-3 text-xs">
+					<div className="flex flex-col gap-3 text-[15px]">
 						<div className="vf-card flex items-center justify-between p-2.5">
 							<span className="flex items-center gap-2 font-medium">
 								<IconWell tone="accent" size="xs">
@@ -147,7 +147,7 @@ export function SettingsAuditView() {
 					tone="verifying"
 					count={policies.length}
 				>
-					<div className="flex flex-col gap-3 text-xs">
+					<div className="flex flex-col gap-3 text-[15px]">
 						<div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
 							<div className="flex flex-col gap-1 sm:col-span-1">
 								<FieldLabel htmlFor="pol-scope">{t(locale, "policy_scope")}</FieldLabel>

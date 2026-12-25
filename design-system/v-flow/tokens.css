@@ -6,28 +6,30 @@
 
 :root {
 	/* Primitive — Neutral Obsidian & Slate */
-	--vf-p-obsidian-950: #070a0f;
-	--vf-p-obsidian-900: #090c11;
-	--vf-p-obsidian-850: #10151d;
-	--vf-p-obsidian-800: #161d28;
-	--vf-p-obsidian-750: #1d2635;
+	--vf-p-obsidian-950: #05070b;
+	--vf-p-obsidian-900: #0b0f16;
+	--vf-p-obsidian-850: #111722;
+	--vf-p-obsidian-800: #18202f;
+	--vf-p-obsidian-750: #202b3e;
 
-	--vf-p-neutral-950: #090c11;
-	--vf-p-neutral-900: #10151d;
-	--vf-p-neutral-850: #161d28;
-	--vf-p-neutral-800: #1d2635;
+	--vf-p-neutral-950: #05070b;
+	--vf-p-neutral-900: #0b0f16;
+	--vf-p-neutral-850: #111722;
+	--vf-p-neutral-800: #18202f;
 	--vf-p-neutral-700: #262d38;
 	--vf-p-neutral-600: #333d4b;
-	--vf-p-neutral-400: #8b9bb2;
-	--vf-p-neutral-300: #b4c0d2;
+	--vf-p-neutral-500: #72859e;
+	--vf-p-neutral-400: #94a6be;
+	--vf-p-neutral-300: #c5d1e2;
 	--vf-p-neutral-200: #dce3ec;
 	--vf-p-neutral-150: #e8edf4;
-	--vf-p-neutral-100: #eef2f8;
-	--vf-p-neutral-50: #f3f6fa;
+	--vf-p-neutral-100: #f4f7fb;
+	--vf-p-neutral-50: #e9eef5;
 	--vf-p-neutral-0: #ffffff;
-	--vf-p-slate-900: #0f172a;
+	--vf-p-slate-900: #0b1220;
 	--vf-p-slate-700: #334155;
-	--vf-p-slate-600: #52627a;
+	--vf-p-slate-600: #4f6078;
+	--vf-p-slate-500: #64748b;
 
 	/* Primitive — Semantic Accents */
 	--vf-p-cyan-300: #7dd3fc;
@@ -61,6 +63,19 @@
 	--vf-font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
 	--vf-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
+	/* Primitive — Semantic Typography Scale (16px base) */
+	--vf-text-display: 2.25rem;
+	--vf-text-page-title: 1.75rem;
+	--vf-text-section-title: 1.25rem;
+	--vf-text-card-title: 1.0625rem;
+	--vf-text-subtitle: 0.9375rem;
+	--vf-text-body: 1rem;
+	--vf-text-body-alt: 0.9375rem;
+	--vf-text-label: 0.875rem;
+	--vf-text-caption: 0.875rem;
+	--vf-text-code: 0.875rem;
+	--vf-text-micro: 0.75rem;
+
 	/* Primitive — Density 8/10 Spacing, Radii & Motion */
 	--vf-space-1: 4px;
 	--vf-space-2: 8px;
@@ -77,19 +92,19 @@
 	--vf-duration-normal: 200ms;
 
 	/* Component — Layout Metrics */
-	--vf-c-topbar-height: 48px;
-	--vf-c-sidebar-width: 232px;
+	--vf-c-topbar-height: 54px;
+	--vf-c-sidebar-width: 248px;
 	--vf-c-sidebar-collapsed-width: 60px;
 }
 
 :root,
 [data-theme="dark"] {
 	color-scheme: dark;
-	--vf-bg: var(--vf-p-obsidian-900);
+	--vf-bg: var(--vf-p-obsidian-950);
+	--vf-surface-sunken: var(--vf-p-obsidian-900);
 	--vf-surface: var(--vf-p-obsidian-850);
 	--vf-surface-elevated: var(--vf-p-obsidian-800);
 	--vf-surface-hover: var(--vf-p-obsidian-750);
-	--vf-surface-sunken: var(--vf-p-obsidian-950);
 	--vf-border-subtle: rgba(148, 163, 184, 0.09);
 	--vf-border: rgba(148, 163, 184, 0.16);
 	--vf-border-strong: rgba(148, 163, 184, 0.28);
@@ -98,6 +113,7 @@
 	--vf-text: var(--vf-p-neutral-100);
 	--vf-text-secondary: var(--vf-p-neutral-300);
 	--vf-text-muted: var(--vf-p-neutral-400);
+	--vf-text-subtle: var(--vf-p-neutral-500);
 
 	--vf-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
 	--vf-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42), var(--vf-highlight-top);
@@ -169,7 +185,7 @@
 	--vf-approval-tint: var(--vf-approval-bg);
 	--vf-failed-tint: var(--vf-failed-bg);
 	--vf-console-bg: var(--vf-surface-sunken);
-	--vf-console-fg: #cbd5e1;
+	--vf-console-fg: var(--vf-text-secondary);
 	--vf-diff-add-bg: rgba(16, 185, 129, 0.12);
 	--vf-diff-del-bg: rgba(239, 68, 68, 0.12);
 	--vf-canvas-glow: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(56, 189, 248, 0.055), transparent 72%);
@@ -190,6 +206,7 @@
 	--vf-text: var(--vf-p-slate-900);
 	--vf-text-secondary: var(--vf-p-slate-700);
 	--vf-text-muted: var(--vf-p-slate-600);
+	--vf-text-subtle: var(--vf-p-slate-500);
 
 	--vf-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
 	--vf-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -273,8 +290,19 @@ body {
 	background: var(--vf-bg);
 	color: var(--vf-text);
 	font-family: var(--vf-font-sans);
+	font-size: var(--vf-text-body);
+	line-height: 1.5;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
+}
+
+@layer base {
+	h1,
+	h2,
+	h3,
+	h4 {
+		font-weight: 700;
+	}
 }
 
 .vf-mono {
@@ -283,6 +311,92 @@ body {
 
 .vf-tabular {
 	font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+	.vf-type-display {
+		font-size: var(--vf-text-display);
+		font-weight: 700;
+		line-height: 1.1;
+		letter-spacing: -0.025em;
+		color: var(--vf-text);
+	}
+
+	.vf-type-page-title {
+		font-size: var(--vf-text-page-title);
+		font-weight: 700;
+		line-height: 1.25;
+		letter-spacing: -0.02em;
+		color: var(--vf-text);
+		text-wrap: balance;
+	}
+
+	.vf-type-section-title {
+		font-size: var(--vf-text-section-title);
+		font-weight: 700;
+		line-height: 1.3;
+		letter-spacing: -0.015em;
+		color: var(--vf-text);
+	}
+
+	.vf-type-card-title {
+		font-size: var(--vf-text-card-title);
+		font-weight: 700;
+		line-height: 1.4;
+		letter-spacing: -0.01em;
+		color: var(--vf-text);
+	}
+
+	.vf-type-subtitle {
+		font-size: var(--vf-text-subtitle);
+		font-weight: 700;
+		line-height: 1.5;
+		color: var(--vf-text-secondary);
+	}
+
+	.vf-type-body {
+		font-size: var(--vf-text-body);
+		font-weight: 400;
+		line-height: 1.55;
+		color: var(--vf-text);
+	}
+
+	.vf-type-body-alt {
+		font-size: var(--vf-text-body-alt);
+		font-weight: 400;
+		line-height: 1.5;
+		color: var(--vf-text-secondary);
+	}
+
+	.vf-type-label {
+		font-size: var(--vf-text-label);
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--vf-text-secondary);
+	}
+
+	.vf-type-caption {
+		font-size: var(--vf-text-caption);
+		font-weight: 400;
+		line-height: 1.45;
+		color: var(--vf-text-muted);
+	}
+
+	.vf-type-code {
+		font-family: var(--vf-font-mono);
+		font-size: var(--vf-text-code);
+		font-weight: 400;
+		line-height: 1.5;
+		color: var(--vf-text);
+	}
+
+	.vf-type-micro {
+		font-size: var(--vf-text-micro);
+		font-weight: 500;
+		line-height: 1.3;
+		letter-spacing: 0.01em;
+		color: var(--vf-text-muted);
+	}
 }
 
 :focus-visible {
@@ -492,7 +606,7 @@ body {
 	}
 
 	.vf-input::placeholder {
-		color: var(--vf-text-muted);
+		color: var(--vf-text-subtle);
 	}
 
 	.vf-input:hover:not(:disabled),
@@ -520,8 +634,8 @@ body {
 		align-items: center;
 		gap: 5px;
 		border-radius: 999px;
-		padding: 2px 8px;
-		font-size: 11px;
+		padding: 3px 9px;
+		font-size: var(--vf-text-micro);
 		font-weight: 500;
 		line-height: 1.35;
 		white-space: nowrap;
@@ -531,12 +645,12 @@ body {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 18px;
-		height: 18px;
-		padding: 0 5px;
+		min-width: 22px;
+		height: 22px;
+		padding: 0 6px;
 		border-radius: 4px;
 		font-family: var(--vf-font-mono);
-		font-size: 10px;
+		font-size: 12px;
 		font-weight: 600;
 		line-height: 1;
 		background: var(--vf-surface);
@@ -551,8 +665,8 @@ body {
 		align-items: center;
 		gap: 10px;
 		border-radius: var(--vf-radius-sm);
-		padding: 7px 10px;
-		font-size: 12.5px;
+		padding: 8px 11px;
+		font-size: 14.5px;
 		font-weight: 500;
 		color: var(--vf-text-secondary);
 		border: 1px solid transparent;
@@ -588,12 +702,12 @@ body {
 		width: 100%;
 		border-collapse: collapse;
 		text-align: left;
-		font-size: 12px;
+		font-size: 14.5px;
 	}
 
 	.vf-table thead th {
-		padding: 9px 12px;
-		font-size: 11px;
+		padding: 10px 14px;
+		font-size: 13px;
 		font-weight: 600;
 		letter-spacing: 0.02em;
 		color: var(--vf-text-muted);
@@ -611,7 +725,7 @@ body {
 	}
 
 	.vf-table tbody td {
-		padding: 9px 12px;
+		padding: 10px 14px;
 		vertical-align: middle;
 	}
 

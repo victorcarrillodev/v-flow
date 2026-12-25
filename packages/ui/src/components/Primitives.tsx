@@ -62,10 +62,10 @@ export function Panel({
 						)}
 						<div className="min-w-0">
 							<div className="flex items-center gap-2">
-								{title && <h2 className="truncate text-[13.5px] font-semibold">{title}</h2>}
+								{title && <h2 className="vf-type-section-title truncate">{title}</h2>}
 								{count !== undefined && (
 									<span
-										className="vf-mono vf-tabular rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+										className="vf-mono vf-tabular rounded-full px-2 py-0.5 text-xs font-semibold"
 										style={{
 											background: "var(--vf-surface-elevated)",
 											border: "1px solid var(--vf-border)",
@@ -76,11 +76,7 @@ export function Panel({
 									</span>
 								)}
 							</div>
-							{description && (
-								<p className="truncate text-[11px]" style={{ color: "var(--vf-text-muted)" }}>
-									{description}
-								</p>
-							)}
+							{description && <p className="vf-type-subtitle mt-0.5 truncate">{description}</p>}
 						</div>
 					</div>
 					{actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
@@ -101,8 +97,8 @@ const BUTTON_VARIANTS: Record<string, string> = {
 };
 
 const BUTTON_SIZES: Record<string, string> = {
-	sm: "px-2.5 py-1 text-[11.5px]",
-	md: "px-3 py-1.5 text-xs",
+	sm: "px-3 py-1.5 text-[13.5px]",
+	md: "px-3.5 py-2 text-[14.5px]",
 };
 
 export function ActionButton({
@@ -182,12 +178,8 @@ export function EmptyState({
 			<IconWell tone="neutral" size="lg">
 				{icon ?? <Inbox size={18} />}
 			</IconWell>
-			<div className="text-xs font-semibold">{title}</div>
-			{description && (
-				<p className="max-w-md text-xs leading-relaxed" style={{ color: "var(--vf-text-muted)" }}>
-					{description}
-				</p>
-			)}
+			<div className="vf-type-card-title">{title}</div>
+			{description && <p className="vf-type-body-alt max-w-md">{description}</p>}
 			{action && <div className="mt-1">{action}</div>}
 		</div>
 	);
@@ -205,7 +197,7 @@ export function ErrorAlert({
 	return (
 		<div
 			role="alert"
-			className="flex flex-wrap items-center justify-between gap-2.5 rounded-md px-3.5 py-2.5 text-xs"
+			className="flex flex-wrap items-center justify-between gap-2.5 rounded-md px-3.5 py-2.5 text-sm"
 			style={{
 				background: "var(--vf-failed-bg)",
 				border: "1px solid var(--vf-failed-border)",

@@ -33,14 +33,10 @@ export function PageHeader({
 				)}
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-2">
-						<h1 className="truncate text-[18px] font-semibold tracking-tight">{title}</h1>
+						<h1 className="vf-type-page-title truncate">{title}</h1>
 						{badge}
 					</div>
-					{subtitle && (
-						<p className="mt-0.5 truncate text-xs" style={{ color: "var(--vf-text-muted)" }}>
-							{subtitle}
-						</p>
-					)}
+					{subtitle && <p className="vf-type-subtitle mt-0.5 truncate">{subtitle}</p>}
 				</div>
 			</div>
 			{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -86,9 +82,7 @@ export function StatCard({
 				/>
 			)}
 			<div className="flex items-start justify-between gap-2">
-				<span className="text-xs font-medium" style={{ color: "var(--vf-text-muted)" }}>
-					{label}
-				</span>
+				<span className="vf-type-label">{label}</span>
 				{icon && (
 					<IconWell tone={tone} size="sm">
 						{icon}
@@ -98,14 +92,12 @@ export function StatCard({
 			{loading ? (
 				<Skeleton className="mt-2.5 h-7 w-14" />
 			) : (
-				<div className="vf-tabular mt-2 text-[26px] leading-none font-bold tracking-tight">
-					{value}
-				</div>
+				<div className="vf-type-display vf-tabular mt-2">{value}</div>
 			)}
 			{hint && (
 				<div
-					className="mt-2 flex items-center justify-between gap-1 text-[11px]"
-					style={{ color: highlight ? toneVars.fg : "var(--vf-text-muted)" }}
+					className="vf-type-caption mt-2 flex items-center justify-between gap-1"
+					style={{ color: highlight ? toneVars.fg : undefined }}
 				>
 					<span className="truncate">{hint}</span>
 					<ArrowUpRight size={12} aria-hidden="true" className="shrink-0 opacity-70" />

@@ -310,7 +310,7 @@ export function TasksMonitorView() {
 										<button
 											type="button"
 											onClick={() => setSelectedRunId(r.id)}
-											className="vf-card vf-card-interactive flex w-full cursor-pointer flex-col gap-1.5 p-2.5 text-left text-xs"
+											className="vf-card vf-card-interactive flex w-full cursor-pointer flex-col gap-1.5 p-3 text-left text-sm"
 											style={{
 												borderColor: selected ? "var(--vf-accent)" : undefined,
 												boxShadow: selected ? "0 0 0 1px var(--vf-accent-glow)" : undefined,
@@ -328,7 +328,7 @@ export function TasksMonitorView() {
 												<StatusBadge status={r.status} label={tStatus(locale, r.status)} />
 											</div>
 											<div
-												className="vf-mono vf-tabular flex flex-wrap gap-3 text-[11px]"
+												className="vf-mono vf-tabular flex flex-wrap gap-3 text-[13px]"
 												style={{ color: "var(--vf-text-muted)" }}
 											>
 												<span>#{r.attempt}</span>
@@ -346,7 +346,7 @@ export function TasksMonitorView() {
 											</div>
 											{r.error_msg && (
 												<div
-													className="truncate text-[11px]"
+													className="truncate text-[13px]"
 													style={{ color: "var(--vf-failed-fg)" }}
 												>
 													{r.error_msg}
@@ -357,7 +357,7 @@ export function TasksMonitorView() {
 								);
 							})}
 							{tasks.map((task) => (
-								<li key={task.id} className="vf-card flex flex-col gap-2 p-2.5 text-xs">
+								<li key={task.id} className="vf-card flex flex-col gap-2 p-3 text-sm">
 									<div className="flex items-center justify-between gap-2">
 										<span className="truncate font-medium">{task.title}</span>
 										<StatusBadge status={task.status} label={tStatus(locale, task.status)} />

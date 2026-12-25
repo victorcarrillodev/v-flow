@@ -87,7 +87,7 @@ export function AppTopbar({
 				</button>
 				<div className="flex items-center gap-2">
 					<VFlowBrandMark size={22} />
-					<span className="text-sm font-bold tracking-tight whitespace-nowrap">
+					<span className="text-base font-bold tracking-tight whitespace-nowrap">
 						{t(locale, "brand")}
 					</span>
 				</div>
@@ -107,7 +107,7 @@ export function AppTopbar({
 						aria-label={t(locale, "active_project")}
 						value={selectedProjectId}
 						onChange={(e) => onSelectProject(e.target.value)}
-						className="vf-mono max-w-44 py-1 text-xs"
+						className="vf-mono max-w-48 py-1 text-sm"
 					>
 						<option value="">{t(locale, "all_projects")}</option>
 						{projects.map((p) => (
@@ -121,7 +121,7 @@ export function AppTopbar({
 
 			<div className="flex shrink-0 items-center gap-2">
 				<span
-					className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+					className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
 					style={{
 						background: wsBgVar,
 						border: `1px solid ${wsBorderVar}`,
@@ -155,7 +155,7 @@ export function AppTopbar({
 				<button
 					type="button"
 					onClick={onOpenPalette}
-					className="vf-btn vf-btn-default px-2 py-1 text-[11px]"
+					className="vf-btn vf-btn-default px-2.5 py-1 text-xs"
 					style={{ color: "var(--vf-text-muted)" }}
 				>
 					<Search size={12} aria-hidden="true" />

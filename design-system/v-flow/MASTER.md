@@ -9,9 +9,9 @@
 
 - **Personalidad:** cockpit de ingeniería preciso, expresivo y sobrio, con profundidad de superficies, iconografía semántica consistente y jerarquía clara para velocidad de lectura y control determinista por teclado.
 - **Densidad:** `8/10` (escala de espaciado compacta `4 / 8 / 12 / 16 / 20 / 24 / 32 px`).
-- **Tema por defecto:** oscuro obsidiana (`#090C11` / `#10151D` / `#161D28` + pozos sunken `#070A0F`) con toggle inmediato a modo claro (`#F3F6FA` / `#FFFFFF` / `#F8FAFC`), persistido en `localStorage`.
+- **Tema por defecto:** oscuro obsidiana (`#05070B` lienzo / `#0B0F16` sunken / `#111722` surface / `#18202F` elevated) con toggle inmediato a modo claro (`#E9EEF5` lienzo / `#F1F5F9` sunken / `#FFFFFF` surface / `#F8FAFC` elevated), persistido en `localStorage`.
 - **Reglas estrictas (Do / Don't):**
-  - ✅ Profundidad en 4 capas (`sunken` → `bg` → `surface` → `surface-elevated`) con bordes translúcidos y specular highlight superior sutil (`--vf-highlight-top`).
+  - ✅ Profundidad en 5 capas (`bg` más oscuro que `sunken` → `surface` → `surface-elevated` → `surface-hover`) con bordes translúcidos y specular highlight superior sutil (`--vf-highlight-top`).
   - ✅ Rampas semánticas de 6 tokens por intención (`solid`, `fg`, `bg`, `border`, `on`, `glow`) para badges, `IconWell`, callouts y estados de nodos.
   - ✅ Iconografía SVG consistente (`lucide-react` + `VFlowBrandMark`), siempre acompañada de texto o `aria-label`, y `aria-hidden="true"` en iconos decorativos.
   - ❌ Cero glassmorphism pesado, cero gradientes decorativos estridentes, cero emojis como iconos.
@@ -29,8 +29,8 @@ Primitive (--vf-p-*)  →  Semantic 6-part (--vf-*)  →  Component (--vf-c-* / 
 
 | Intención | Uso | Dark (`solid` / `fg`) | Light (`solid` / `fg`) | Contraste mínimo |
 | --- | --- | --- | --- | --- |
-| `bg` / `surface` / `elevated` | Profundidad de lienzo y paneles | `#090c11` / `#10151d` / `#161d28` | `#f3f6fa` / `#ffffff` / `#f8fafc` | Base |
-| `text` / `secondary` / `muted` | Jerarquía tipográfica | `#eef2f8` / `#b4c0d2` / `#8b9bb2` | `#0f172a` / `#334155` / `#52627a` | `≥ 5.7:1` |
+| `bg` / `sunken` / `surface` / `elevated` | Profundidad de lienzo y paneles | `#05070b` / `#0b0f16` / `#111722` / `#18202f` | `#e9eef5` / `#f1f5f9` / `#ffffff` / `#f8fafc` | Base |
+| `text` / `secondary` / `muted` / `subtle` | Jerarquía tipográfica (4 niveles) | `#f4f7fb` / `#c5d1e2` / `#94a6be` / `#72859e` | `#0b1220` / `#334155` / `#4f6078` / `#64748b` | `≥ 4.6:1` (`subtle` ≥ `4.6:1`) |
 | `accent` | CTA primario, foco, selección | `#38bdf8` / `#7dd3fc` | `#0369a1` / `#0369a1` | `≥ 5.9:1` |
 | `running` | Ejecución activa | `#38bdf8` / `#7dd3fc` | `#0369a1` / `#0369a1` | `≥ 5.9:1` |
 | `verifying` | Verificación y gobernanza | `#a78bfa` / `#c4b5fd` | `#6d28d9` / `#6d28d9` | `≥ 6.1:1` |
@@ -54,18 +54,18 @@ Primitive (--vf-p-*)  →  Semantic 6-part (--vf-*)  →  Component (--vf-c-* / 
 
 ## 4. Tipografía 100 % Offline (Constitución P1)
 
-| Rol | Familia | Tamaños y uso |
+| Rol | Familia / Clase | Tamaños y uso |
 | --- | --- | --- |
-| **UI / Navegación / Títulos** | `IBM Plex Sans` | `18px` `PageHeader` (`600`), `13.5px` cabecera de panel (`600`), `12.5px` cuerpo denso (`400/500`), `11–12px` botones/tablas/badges (`500`). |
-| **Datos técnicos / Código** | `JetBrains Mono` (`.vf-mono`) | Comandos, rutas, ramas Git, hashes SHA-256, YAML/JSON, diffs y logs ANSI (`12px`, `line-height: 1.5`). |
+| **UI / Navegación / Títulos** | `IBM Plex Sans` (`.vf-type-*`) | Base `16px`: `36px` `.vf-type-display` (`700`), `28px` `.vf-type-page-title` (`700`), `20px` `.vf-type-section-title` (`700`), `17px` `.vf-type-card-title` (`700`), `15px` `.vf-type-subtitle` (`700`), `16px` `.vf-type-body` (`400`), `15px` `.vf-type-body-alt` (`400`), `14px` `.vf-type-label` / `.vf-type-caption`, `12px` `.vf-type-micro`. |
+| **Datos técnicos / Código** | `JetBrains Mono` (`.vf-type-code` / `.vf-mono`) | Comandos, rutas, ramas Git, hashes SHA-256, YAML/JSON, diffs y logs ANSI (`14px`, `line-height: 1.5`). |
 | **Números alineados** | `.vf-tabular` (`font-variant-numeric: tabular-nums`) | Obligatorio en `StatCard`, contadores, `#seq`, costes, tokens, duraciones y números de línea de diffs. |
 
 ---
 
 ## 5. Layout App Shell Denso (`8/10`)
 
-- **Topbar (`48px`):** `VFlowBrandMark`, selector global de proyecto activo (`.vf-select`), indicador de daemon/WS en vivo, contador de aprobaciones pendientes, botón `Ctrl+K` con `<Kbd>`, toggle de tema (`Sun`/`Moon`) e idioma (`Globe`).
-- **Sidebar colapsable:** `232px` expandida, `60px` en modo rail de iconos con tooltips accesibles por debajo de `1120px` o por toggle manual persistido en `localStorage`, con indicador lateral activo de `3px` (`.vf-nav-item-active`).
+- **Topbar (`54px`):** `VFlowBrandMark`, selector global de proyecto activo (`.vf-select`), indicador de daemon/WS en vivo, contador de aprobaciones pendientes, botón `Ctrl+K` con `<Kbd>`, toggle de tema (`Sun`/`Moon`) e idioma (`Globe`).
+- **Sidebar colapsable:** `248px` expandida, `60px` en modo rail de iconos con tooltips accesibles por debajo de `1120px` o por toggle manual persistido en `localStorage`, con indicador lateral activo de `3px` (`.vf-nav-item-active`).
 - **Compatibilidad de ventanas:** diseño limpio y sin solapamientos en **`960×640`** (mínimo Tauri) y **`1360×860`**.
 
 ---

@@ -8,11 +8,7 @@ import { cn } from "../lib/cn.js";
 
 export function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
 	return (
-		<label
-			htmlFor={htmlFor}
-			className="text-[11.5px] font-medium"
-			style={{ color: "var(--vf-text-secondary)" }}
-		>
+		<label htmlFor={htmlFor} className="vf-type-label">
 			{children}
 		</label>
 	);
@@ -33,15 +29,15 @@ export function TextInput({
 				>
 					{leadingIcon}
 				</span>
-				<input {...props} className="vf-input w-full py-1.5 pr-2.5 pl-8 text-xs" />
+				<input {...props} className="vf-input w-full py-2 pr-3 pl-9 text-[15px]" />
 			</div>
 		);
 	}
-	return <input {...props} className={cn("vf-input px-2.5 py-1.5 text-xs", className)} />;
+	return <input {...props} className={cn("vf-input px-3 py-2 text-[15px]", className)} />;
 }
 
 export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-	return <textarea {...props} className={cn("vf-input px-2.5 py-2 text-xs", className)} />;
+	return <textarea {...props} className={cn("vf-input px-3 py-2 text-[15px]", className)} />;
 }
 
 export function SelectInput({
@@ -50,7 +46,7 @@ export function SelectInput({
 	...props
 }: SelectHTMLAttributes<HTMLSelectElement>) {
 	return (
-		<select {...props} className={cn("vf-select px-2.5 py-1.5 text-xs", className)}>
+		<select {...props} className={cn("vf-select px-3 py-2 text-[15px]", className)}>
 			{children}
 		</select>
 	);

@@ -80,7 +80,7 @@ export function RunDetailsPanels({
 					filteredEvents.length === 0 ? (
 						<EmptyState icon={<Terminal size={18} />} title={t(locale, "waiting_output")} />
 					) : (
-						<ul className="vf-mono flex max-h-64 flex-col gap-1.5 overflow-auto text-xs">
+						<ul className="vf-mono flex max-h-64 flex-col gap-1.5 overflow-auto text-[13.5px]">
 							{filteredEvents.map((evt) => (
 								<li
 									key={evt.id}
@@ -91,7 +91,7 @@ export function RunDetailsPanels({
 										<strong style={{ color: "var(--vf-accent-fg)" }}>{evt.type}</strong>{" "}
 										{evt.payload?.message ?? ""}
 									</span>
-									<span className="text-[11px]" style={{ color: "var(--vf-text-muted)" }}>
+									<span className="text-xs" style={{ color: "var(--vf-text-muted)" }}>
 										{evt.actor}
 									</span>
 								</li>
@@ -122,7 +122,7 @@ export function RunDetailsPanels({
 				{!report ? (
 					<EmptyState icon={<BadgeCheck size={18} />} title={t(locale, "no_report_yet")} />
 				) : (
-					<div className="flex flex-col gap-2 text-xs">
+					<div className="flex flex-col gap-2 text-sm">
 						<div className="flex items-center gap-2">
 							<StatusBadge status={report.status} label={tStatus(locale, report.status)} />
 							<span>{report.summary}</span>
@@ -147,7 +147,7 @@ export function RunDetailsPanels({
 									</div>
 								</div>
 								{ch.log_summary && (
-									<div className="truncate text-[11px]" style={{ color: "var(--vf-text-muted)" }}>
+									<div className="truncate text-xs" style={{ color: "var(--vf-text-muted)" }}>
 										{ch.log_summary}
 									</div>
 								)}

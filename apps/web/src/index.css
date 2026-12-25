@@ -64,5 +64,5 @@
 .react-flow__edge-text {
 	fill: var(--vf-text-secondary) !important;
 	font-family: var(--vf-font-mono);
-	font-size: 10px !important;
+	font-size: 12px !important;
 }

@@ -55,12 +55,9 @@ export function ModalDialog({
 								</IconWell>
 							)}
 							<div className="min-w-0">
-								<Dialog.Title className="text-sm font-semibold">{title}</Dialog.Title>
+								<Dialog.Title className="vf-type-section-title">{title}</Dialog.Title>
 								{description && (
-									<Dialog.Description
-										className="mt-1 text-xs leading-relaxed"
-										style={{ color: "var(--vf-text-muted)" }}
-									>
+									<Dialog.Description className="vf-type-subtitle mt-1">
 										{description}
 									</Dialog.Description>
 								)}
@@ -126,12 +123,9 @@ export function SlideDrawer({
 								</IconWell>
 							)}
 							<div className="min-w-0">
-								<Dialog.Title className="text-sm font-semibold">{title}</Dialog.Title>
+								<Dialog.Title className="vf-type-section-title">{title}</Dialog.Title>
 								{description && (
-									<Dialog.Description
-										className="mt-0.5 text-xs"
-										style={{ color: "var(--vf-text-muted)" }}
-									>
+									<Dialog.Description className="vf-type-subtitle mt-0.5">
 										{description}
 									</Dialog.Description>
 								)}
@@ -164,7 +158,7 @@ export function SimpleTooltip({ label, children }: { label: string; children: Re
 				<Tooltip.Content
 					side="right"
 					sideOffset={8}
-					className="z-50 rounded-md px-2.5 py-1 text-xs font-medium"
+					className="z-50 rounded-md px-2.5 py-1 text-[13px] font-medium"
 					style={{
 						background: "var(--vf-surface-elevated)",
 						border: "1px solid var(--vf-border-strong)",

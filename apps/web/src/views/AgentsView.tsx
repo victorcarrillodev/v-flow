@@ -198,10 +198,10 @@ export function AgentsView() {
 								tone={tone}
 								actions={<StatusBadge status={st} label={tStatus(locale, stKey)} />}
 							>
-								<div className="flex flex-col gap-2.5 text-xs">
+								<div className="flex flex-col gap-2.5 text-sm">
 									{a.binary_path && (
 										<div
-											className="vf-mono flex items-center gap-1.5 rounded px-2 py-1 text-[11px]"
+											className="vf-mono flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[13px]"
 											style={{
 												background: "var(--vf-surface-elevated)",
 												border: "1px solid var(--vf-border-subtle)",
@@ -220,7 +220,7 @@ export function AgentsView() {
 
 									{a.health_detail && !a.healthy && (
 										<div
-											className="vf-mono flex items-start gap-2 rounded-md px-2.5 py-2 text-[11px]"
+											className="vf-mono flex items-start gap-2 rounded-md px-2.5 py-2 text-[13px]"
 											style={{
 												background: "var(--vf-failed-bg)",
 												border: "1px solid var(--vf-failed-border)",
@@ -233,7 +233,7 @@ export function AgentsView() {
 									)}
 
 									<div
-										className="flex items-center gap-1.5 text-[11px]"
+										className="flex items-center gap-1.5 text-[13px]"
 										style={{ color: "var(--vf-text-muted)" }}
 									>
 										{a.network_required ? (
@@ -252,7 +252,7 @@ export function AgentsView() {
 										{(a.capabilities ?? []).map((cap) => (
 											<span
 												key={cap}
-												className="rounded px-1.5 py-0.5 text-[10.5px]"
+												className="rounded px-2 py-0.5 text-xs"
 												style={{
 													background: "var(--vf-surface-elevated)",
 													border: "1px solid var(--vf-border)",
@@ -307,7 +307,7 @@ export function AgentsView() {
 								<button
 									type="button"
 									onClick={() => setBinaryPath("")}
-									className="cursor-pointer text-[11px] hover:underline"
+									className="cursor-pointer text-[13px] hover:underline"
 									style={{ color: "var(--vf-accent)" }}
 								>
 									{t(locale, "clear_override")}
@@ -324,7 +324,7 @@ export function AgentsView() {
 					</div>
 					{configAgent?.config &&
 						Object.entries(configAgent.config).some(([k]) => k.startsWith("env:")) && (
-							<div className="flex flex-col gap-1 text-xs">
+							<div className="flex flex-col gap-1 text-sm">
 								<FieldLabel>Configured env refs</FieldLabel>
 								<ul className="vf-mono flex flex-col gap-1">
 									{Object.entries(configAgent.config)
@@ -332,7 +332,7 @@ export function AgentsView() {
 										.map(([k, v]) => (
 											<li
 												key={k}
-												className="vf-card flex items-center justify-between gap-2 px-2 py-1 text-[11px]"
+												className="vf-card flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px]"
 											>
 												<span className="truncate">
 													{k.slice(4)} = {v}
@@ -438,7 +438,7 @@ export function AgentsView() {
 							className="vf-mono"
 						/>
 					</div>
-					<label className="flex cursor-pointer items-center gap-2 text-xs">
+					<label className="flex cursor-pointer items-center gap-2 text-sm">
 						<input type="checkbox" checked={genNet} onChange={(e) => setGenNet(e.target.checked)} />
 						<span>{t(locale, "network_required_label")}</span>
 					</label>

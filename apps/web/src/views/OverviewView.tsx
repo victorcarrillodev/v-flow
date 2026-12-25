@@ -187,10 +187,10 @@ export function OverviewView() {
 												status="needs_approval"
 												label={tStatus(locale, "needs_approval")}
 											/>
-											<span className="vf-mono text-xs font-medium">{app.gate_type}</span>
+											<span className="vf-mono text-sm font-medium">{app.gate_type}</span>
 										</div>
 										<div
-											className="mt-1 truncate text-xs"
+											className="mt-1 truncate text-sm"
 											style={{ color: "var(--vf-text-secondary)" }}
 										>
 											{app.reason}
@@ -229,7 +229,7 @@ export function OverviewView() {
 							{activeExecs.map((ex) => (
 								<li
 									key={ex.id}
-									className="vf-card vf-card-interactive flex items-center justify-between gap-2 px-3 py-2 text-xs"
+									className="vf-card vf-card-interactive flex items-center justify-between gap-2 px-3 py-2.5 text-sm"
 								>
 									<span className="truncate font-medium">{ex.name}</span>
 									<div className="flex shrink-0 items-center gap-1.5">
@@ -294,7 +294,7 @@ export function OverviewView() {
 								return (
 									<li
 										key={a.id}
-										className="vf-card flex items-center justify-between gap-2 px-3 py-2 text-xs"
+										className="vf-card flex items-center justify-between gap-2 px-3 py-2.5 text-sm"
 									>
 										<div className="flex min-w-0 items-center gap-2">
 											<IconWell tone={a.available && a.healthy ? "succeeded" : "neutral"} size="xs">
@@ -319,7 +319,7 @@ export function OverviewView() {
 					{liveEvents.length === 0 ? (
 						<EmptyState icon={<Radio size={18} />} title={t(locale, "empty")} />
 					) : (
-						<ul className="vf-mono flex max-h-64 flex-col gap-1.5 overflow-auto text-xs">
+						<ul className="vf-mono flex max-h-64 flex-col gap-1.5 overflow-auto text-[13.5px]">
 							{liveEvents.slice(0, 20).map((evt) => {
 								const tone = eventTone(evt.type);
 								return (
@@ -335,10 +335,7 @@ export function OverviewView() {
 												<span style={{ color: "var(--vf-text-muted)" }}>#{evt.seq}</span> {evt.type}
 											</span>
 										</span>
-										<span
-											className="shrink-0 text-[11px]"
-											style={{ color: "var(--vf-text-muted)" }}
-										>
+										<span className="shrink-0 text-xs" style={{ color: "var(--vf-text-muted)" }}>
 											{evt.actor}
 										</span>
 									</li>

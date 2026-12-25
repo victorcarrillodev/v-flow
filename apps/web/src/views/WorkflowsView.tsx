@@ -120,7 +120,7 @@ export function WorkflowsView() {
 					<div
 						role="status"
 						aria-live="polite"
-						className="vf-mono rounded-md px-2.5 py-1 text-xs"
+						className="vf-mono rounded-md px-3 py-1.5 text-sm"
 						style={{
 							background: "var(--vf-accent-bg)",
 							border: "1px solid var(--vf-accent-border)",

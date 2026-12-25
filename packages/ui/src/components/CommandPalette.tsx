@@ -119,7 +119,7 @@ export function CommandPalette({
 								}
 							}}
 							placeholder={placeholder}
-							className="w-full bg-transparent py-3 text-sm outline-none"
+							className="w-full bg-transparent py-3 text-base outline-none"
 							style={{ color: "var(--vf-text)" }}
 						/>
 						<Kbd>Esc</Kbd>
@@ -128,7 +128,7 @@ export function CommandPalette({
 					<div id="vf-command-list" role="listbox" className="max-h-72 overflow-auto p-2">
 						{filtered.length === 0 ? (
 							<div
-								className="px-3 py-6 text-center text-xs"
+								className="px-3 py-6 text-center text-sm"
 								style={{ color: "var(--vf-text-muted)" }}
 							>
 								{emptyLabel}
@@ -143,7 +143,7 @@ export function CommandPalette({
 										role="option"
 										aria-selected={active}
 										onMouseEnter={() => setActiveIndex(idx)}
-										className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-xs transition-colors"
+										className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors"
 										style={{
 											color: active ? "var(--vf-accent-fg)" : "var(--vf-text)",
 											background: active ? "var(--vf-accent-bg)" : "transparent",
@@ -166,10 +166,7 @@ export function CommandPalette({
 											<span className="truncate font-medium">{item.label}</span>
 										</span>
 										<span className="flex shrink-0 items-center gap-2">
-											<span
-												className="vf-mono text-[10.5px]"
-												style={{ color: "var(--vf-text-muted)" }}
-											>
+											<span className="vf-mono text-xs" style={{ color: "var(--vf-text-muted)" }}>
 												{item.group}
 											</span>
 											{active && (
@@ -187,7 +184,7 @@ export function CommandPalette({
 					</div>
 
 					<div
-						className="flex items-center justify-between px-3.5 py-2 text-[11px]"
+						className="flex items-center justify-between px-3.5 py-2 text-xs"
 						style={{
 							background: "var(--vf-surface-sunken)",
 							borderTop: "1px solid var(--vf-border-subtle)",
@@ -205,7 +202,7 @@ export function CommandPalette({
 								<span>Select</span>
 							</span>
 						</div>
-						<span className="vf-mono text-[10px]">{filtered.length}</span>
+						<span className="vf-mono text-xs">{filtered.length}</span>
 					</div>
 				</Dialog.Content>
 			</Dialog.Portal>

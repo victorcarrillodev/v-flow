@@ -292,7 +292,7 @@ export function CapabilityHubView() {
 				icon={<Link2 size={15} />}
 				title={`Bindings: ${bindCap?.name ?? ""}`}
 			>
-				<div className="flex flex-col gap-3 text-xs">
+				<div className="flex flex-col gap-3 text-[15px]">
 					{bindCap && bindCap.trust_status !== "trusted" && (
 						<div
 							className="rounded-md px-2.5 py-2"

@@ -224,9 +224,12 @@ test.describe("V-Flow Spec 002 E2E & Visual Suite", () => {
 			fullPage: true,
 		});
 
-		// 4. Workflows flow: verify canvas, save, validate, run -> pause at gate -> approve in drawer.
+		// 4. Workflows flow: verify canvas, save, edit & re-save (PUT), validate, run -> approve gates -> succeeded.
 		await page.locator("nav").getByRole("button", { name: "Workflows", exact: true }).click();
 		await expect(page.getByRole("application", { name: "Workflow canvas" })).toBeVisible();
+		await page.getByRole("button", { name: "Save" }).click();
+		await expect(page.getByRole("status").filter({ hasText: /Saved workflow/i }).first()).toBeVisible();
+		await page.getByLabel("Workflow name").fill("MVP 10-Node Workflow v2");
 		await page.getByRole("button", { name: "Save" }).click();
 		await expect(page.getByRole("status").filter({ hasText: /Saved workflow/i }).first()).toBeVisible();
 		await page.getByRole("button", { name: "Validate" }).click();
@@ -234,28 +237,59 @@ test.describe("V-Flow Spec 002 E2E & Visual Suite", () => {
 		await page.screenshot({ path: path.join(SCREENSHOT_DIR, "workflows-dark-1360.png"), fullPage: true });
 
 		await page.getByRole("button", { name: "Run" }).click();
-		const approvalBtn = page.getByRole("button", { name: /Pending approvals/i }).first();
-		await page.waitForTimeout(1000);
-		if (await approvalBtn.isVisible()) {
-			await approvalBtn.click();
-		}
+		await expect(page.getByRole("button", { name: /Pending approvals/i }).first()).toBeVisible({
+			timeout: 10_000,
+		});
+		await page.getByRole("button", { name: /Pending approvals/i }).first().click();
 		await page.screenshot({
 			path: path.join(SCREENSHOT_DIR, "approval-drawer-dark-1360.png"),
 			fullPage: true,
 		});
-		const drawer = page.getByRole("dialog");
-		if (await drawer.isVisible()) {
+		// Approve dirty_working_tree gate, then approve workflow_approval gate when it appears.
+		for (let i = 0; i < 3; i++) {
+			const drawer = page.getByRole("dialog");
+			if (!(await drawer.isVisible())) {
+				const pendingBtn = page.getByRole("button", { name: /Pending approvals/i }).first();
+				if (await pendingBtn.isVisible()) {
+					await pendingBtn.click();
+				} else {
+					break;
+				}
+			}
 			const approveBtn = drawer.getByRole("button", { name: /^Approve$/i }).first();
 			if (await approveBtn.isVisible()) {
 				await approveBtn.click();
+				await page.waitForTimeout(700);
 			} else {
-				await page.keyboard.press("Escape");
+				break;
 			}
 		}
 
-		// 5. Tasks flow: capture view & create a task.
+		// 5. Tasks flow: create task, run it, verify report & diff, request integration approval & integrate.
 		await page.locator("nav").getByRole("button", { name: "Tasks & Execution", exact: true }).click();
+		await page.getByRole("button", { name: "Create task" }).click();
+		const taskDialog = page.getByRole("dialog");
+		await taskDialog.locator("#task-title").fill("E2E Standalone Task");
+		await taskDialog.locator("#task-prompt").fill("Run deterministic mock check");
+		await taskDialog.getByRole("button", { name: "Create" }).click();
+		await expect(page.getByText("E2E Standalone Task")).toBeVisible();
+
+		await page.locator("li", { hasText: "E2E Standalone Task" }).getByRole("button", { name: "Run" }).click();
+		await expect(page.getByText(/passed/i).first()).toBeVisible({ timeout: 10_000 });
 		await page.screenshot({ path: path.join(SCREENSHOT_DIR, "tasks-dark-1360.png"), fullPage: true });
+
+		await page.getByRole("button", { name: "Integrate" }).click();
+		const intDialog = page.getByRole("dialog");
+		await intDialog.locator("#int-mode").selectOption("pr_branch");
+		await intDialog.getByRole("button", { name: /Request integration approval/i }).click();
+		const appDrawer = page.getByRole("dialog");
+		await appDrawer.getByRole("button", { name: /^Approve$/i }).first().click();
+		await page.waitForTimeout(300);
+		await page.getByRole("button", { name: "Integrate" }).click();
+		const intDialog2 = page.getByRole("dialog");
+		await intDialog2.locator("#int-mode").selectOption("pr_branch");
+		await intDialog2.getByRole("button", { name: "Integrate" }).click();
+		await expect(page.getByText(/Integrated \(pr_branch\)/i)).toBeVisible({ timeout: 10_000 });
 
 		// 6. Settings & Audit Trail.
 		await page.locator("nav").getByRole("button", { name: "Settings & Audit", exact: true }).click();
@@ -305,5 +339,49 @@ test.describe("V-Flow Spec 002 E2E & Visual Suite", () => {
 		expect(badResponses, `404/5xx responses: ${badResponses.join("\n")}`).toEqual([]);
 		expect(failedWebSockets, `WS failures: ${failedWebSockets.join("\n")}`).toEqual([]);
 		expect(consoleErrors, `Console errors: ${consoleErrors.join("\n")}`).toEqual([]);
+	});
+
+	test("serves compiled web bundle via vflow web from outside repo root", async ({ page }) => {
+		const webPort = await getFreePort();
+		const vflowWebUrl = `http://127.0.0.1:${webPort}`;
+		const daemonAddr = new URL(daemonUrl).host;
+		const vflowWebProc = spawn(
+			VFLOW_BIN,
+			["--addr", daemonAddr, "web", "--listen", `127.0.0.1:${webPort}`],
+			{
+				cwd: os.tmpdir(),
+				env: {
+					...process.env,
+					VFLOW_CONFIG_DIR: configDir,
+					VFLOW_DATA_DIR: dataDir,
+				},
+				stdio: "pipe",
+			},
+		);
+		const consoleErrors: string[] = [];
+		const pageErrors: string[] = [];
+		const badResponses: string[] = [];
+		page.on("console", (msg) => {
+			if (msg.type() === "error") consoleErrors.push(msg.text());
+		});
+		page.on("pageerror", (err) => pageErrors.push(err.message));
+		page.on("response", (res) => {
+			if (res.status() === 404 || res.status() >= 500) {
+				badResponses.push(`${res.status()} ${res.url()}`);
+			}
+		});
+		try {
+			await waitForHttp(vflowWebUrl, 15_000);
+			await page.goto(vflowWebUrl, { waitUntil: "networkidle" });
+			await expect(page.getByText("Connected")).toBeVisible({ timeout: 10_000 });
+			await expect(page.locator("nav")).toBeVisible();
+			expect(pageErrors).toEqual([]);
+			expect(badResponses).toEqual([]);
+			expect(consoleErrors).toEqual([]);
+		} finally {
+			if (!vflowWebProc.killed) {
+				vflowWebProc.kill("SIGTERM");
+			}
+		}
 	});
 });

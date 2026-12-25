@@ -269,7 +269,7 @@ def check_go_stack() -> list[CheckResult]:
 
     if (ROOT / "cmd" / "vflow").exists():
         t0 = time.monotonic()
-        rc, out = run_cmd(["go", "build", "./cmd/vflow"], timeout=120)
+        rc, out = run_cmd(["go", "build", "-o", str(ROOT / "bin" / "vflow"), "./cmd/vflow"], timeout=120)
         ms = int((time.monotonic() - t0) * 1000)
         results.append(CheckResult("go-build", "PASS" if rc == 0 else "FAIL", ms, tail_output(out) if rc else "OK"))
 
@@ -307,7 +307,10 @@ def check_rust_tauri_stack() -> CheckResult:
     if not cargo_toml.exists():
         return CheckResult("tauri-cargo-check", "SKIP", 0, "Tauri Cargo.toml not present yet")
     t0 = time.monotonic()
-    rc, out = run_cmd(["cargo", "check", "--manifest-path", str(cargo_toml)], timeout=180)
+    rc, out = run_cmd(
+        ["cargo", "check", "--features", "custom-protocol", "--manifest-path", str(cargo_toml)],
+        timeout=180,
+    )
     ms = int((time.monotonic() - t0) * 1000)
     return CheckResult("tauri-cargo-check", "PASS" if rc == 0 else "FAIL", ms, tail_output(out) if rc else "OK")
 

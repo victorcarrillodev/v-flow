@@ -18,3 +18,8 @@ ORDER BY created_at DESC;
 UPDATE approvals
 SET status = ?, decision_by = ?, decision_note = ?, chosen_option = ?, decided_at = ?, updated_at = ?
 WHERE id = ?;
+
+-- name: DecidePendingApproval :execrows
+UPDATE approvals
+SET status = ?, decision_by = ?, decision_note = ?, chosen_option = ?, decided_at = ?, updated_at = ?
+WHERE id = ? AND status = 'pending';

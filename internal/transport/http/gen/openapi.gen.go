@@ -2403,6 +2403,20 @@ func (response DecideApproval404JSONResponse) VisitDecideApprovalResponse(w http
 	return err
 }
 
+type DecideApproval409JSONResponse ErrorResponse
+
+func (response DecideApproval409JSONResponse) VisitDecideApprovalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAuditLogsRequestObject struct {
 	Params ListAuditLogsParams
 }
@@ -2819,6 +2833,20 @@ func (response UpsertPolicy200JSONResponse) VisitUpsertPolicyResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertPolicy400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response UpsertPolicy400JSONResponse) VisitUpsertPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }

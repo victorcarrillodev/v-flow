@@ -1973,6 +1973,7 @@ export interface operations {
                     "application/json": components["schemas"]["Policy"];
                 };
             };
+            400: components["responses"]["ErrorResponse"];
         };
     };
     requestRunIntegration: {
@@ -2080,6 +2081,7 @@ export interface operations {
             };
             400: components["responses"]["ErrorResponse"];
             404: components["responses"]["ErrorResponse"];
+            409: components["responses"]["ErrorResponse"];
         };
     };
     listAuditLogs: {

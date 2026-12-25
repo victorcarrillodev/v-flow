@@ -57,6 +57,11 @@ func (s *Server) TrustCapability(ctx context.Context, req gen.TrustCapabilityReq
 		return gen.TrustCapability400JSONResponse{Code: "validation_error", Message: "request body required"}, nil
 	}
 	status := domain.TrustStatus(req.Body.TrustStatus)
+	switch status {
+	case domain.TrustTrusted, domain.TrustBlocked, domain.TrustQuarantined:
+	default:
+		return gen.TrustCapability400JSONResponse{Code: "validation_error", Message: "trust_status must be trusted, blocked, or quarantined"}, nil
+	}
 	var updated domain.Capability
 	var err error
 	if s.hooks.TrustCapability != nil {
@@ -169,8 +174,13 @@ func (s *Server) ListPolicies(ctx context.Context, _ gen.ListPoliciesRequestObje
 }
 
 func (s *Server) UpsertPolicy(ctx context.Context, req gen.UpsertPolicyRequestObject) (gen.UpsertPolicyResponseObject, error) {
-	if req.Body == nil || req.Body.Scope == "" || req.Body.Name == "" || req.Body.AutonomyMode == "" {
-		return nil, domain.ErrValidation
+	if req.Body == nil || req.Body.Scope == "" || req.Body.Name == "" {
+		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "scope, name, and autonomy_mode are required")}, nil
+	}
+	switch domain.AutonomyMode(req.Body.AutonomyMode) {
+	case domain.AutonomyManual, domain.AutonomySupervised, domain.AutonomyAutoLimited:
+	default:
+		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "autonomy_mode must be manual, supervised, or auto_limited")}, nil
 	}
 	p, err := s.db.UpsertPolicy(ctx, domain.Policy{
 		ID:           ptrVal(req.Body.Id),

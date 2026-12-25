@@ -108,6 +108,38 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 	return err
 }
 
+const decidePendingApproval = `-- name: DecidePendingApproval :execrows
+UPDATE approvals
+SET status = ?, decision_by = ?, decision_note = ?, chosen_option = ?, decided_at = ?, updated_at = ?
+WHERE id = ? AND status = 'pending'
+`
+
+type DecidePendingApprovalParams struct {
+	Status       string         `json:"status"`
+	DecisionBy   string         `json:"decision_by"`
+	DecisionNote string         `json:"decision_note"`
+	ChosenOption string         `json:"chosen_option"`
+	DecidedAt    sql.NullString `json:"decided_at"`
+	UpdatedAt    string         `json:"updated_at"`
+	ID           string         `json:"id"`
+}
+
+func (q *Queries) DecidePendingApproval(ctx context.Context, arg DecidePendingApprovalParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, decidePendingApproval,
+		arg.Status,
+		arg.DecisionBy,
+		arg.DecisionNote,
+		arg.ChosenOption,
+		arg.DecidedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getApproval = `-- name: GetApproval :one
 SELECT id, project_id, execution_id, task_id, run_id, gate_type, status, risk_level, reason, payload_json, decision_by, decision_note, chosen_option, decided_at, created_at, updated_at FROM approvals WHERE id = ? LIMIT 1
 `

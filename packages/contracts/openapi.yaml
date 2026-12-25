@@ -702,6 +702,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Policy"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
 
   /api/v1/runs/{id}/request-integration:
     post:
@@ -790,6 +792,8 @@ paths:
         "400":
           $ref: "#/components/responses/ErrorResponse"
         "404":
+          $ref: "#/components/responses/ErrorResponse"
+        "409":
           $ref: "#/components/responses/ErrorResponse"
 
   /api/v1/audit:

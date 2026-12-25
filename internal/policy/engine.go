@@ -44,8 +44,11 @@ type Engine struct {
 }
 
 // NewEngine creates a PolicyEngine defaulting to AutonomySupervised (P5).
+// Unknown modes fail closed to AutonomySupervised so mandatory gates are never skipped.
 func NewEngine(mode domain.AutonomyMode) *Engine {
-	if mode == "" {
+	switch mode {
+	case domain.AutonomyManual, domain.AutonomySupervised, domain.AutonomyAutoLimited:
+	default:
 		mode = domain.AutonomySupervised
 	}
 	return &Engine{mode: mode}

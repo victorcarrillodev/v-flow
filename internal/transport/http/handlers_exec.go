@@ -216,8 +216,11 @@ func (s *Server) DecideApproval(ctx context.Context, req gen.DecideApprovalReque
 	if actor == "" {
 		actor = "user:local"
 	}
-	updated, err := s.db.DecideApproval(ctx, req.Id, domain.ApprovalStatus(req.Body.Decision), actor, ptrVal(req.Body.Note), ptrVal(req.Body.ChosenOption))
+	updated, err := s.db.DecidePendingApproval(ctx, req.Id, domain.ApprovalStatus(req.Body.Decision), actor, ptrVal(req.Body.Note), ptrVal(req.Body.ChosenOption))
 	if err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return gen.DecideApproval409JSONResponse{Code: "already_decided", Message: err.Error()}, nil
+		}
 		return nil, err
 	}
 	if _, err := s.db.InsertAuditLog(ctx, domain.AuditLog{

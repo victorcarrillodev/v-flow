@@ -220,6 +220,28 @@ func (d *DB) DecideApproval(ctx context.Context, id string, status domain.Approv
 	return d.GetApproval(ctx, id)
 }
 
+// DecidePendingApproval atomically decides an approval only while it is still pending.
+// It returns domain.ErrConflict when the approval was already decided (single-use gate).
+func (d *DB) DecidePendingApproval(ctx context.Context, id string, status domain.ApprovalStatus, actor, note, chosenOption string) (domain.Approval, error) {
+	now := time.Now().UTC()
+	n, err := d.Queries.DecidePendingApproval(ctx, sqlcgen.DecidePendingApprovalParams{
+		Status:       string(status),
+		DecisionBy:   actor,
+		DecisionNote: note,
+		ChosenOption: chosenOption,
+		DecidedAt:    formatNullTime(&now),
+		UpdatedAt:    formatTime(now),
+		ID:           id,
+	})
+	if err != nil {
+		return domain.Approval{}, fmt.Errorf("decide pending approval: %w", err)
+	}
+	if n == 0 {
+		return domain.Approval{}, fmt.Errorf("%w: approval %s is not pending", domain.ErrConflict, id)
+	}
+	return d.GetApproval(ctx, id)
+}
+
 func approvalFromRow(r sqlcgen.Approval) domain.Approval {
 	return domain.Approval{
 		ID:           r.ID,

@@ -1,279 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	ActionButton,
-	PageHeader,
-	SelectInput,
-	StatusBadge,
-	TextInput,
-	t,
-	toast,
-	tStatus,
-} from "@vflow/ui";
-import {
-	computeAutoLayout,
-	NODE_CATALOG,
-	type NodeCatalogEntry,
-	parseWorkflowYAML,
-	type RFEdge,
-	type RFNode,
-	type RFNodeData,
-	reactFlowToWorkflow,
-	serializeWorkflowYAML,
-	workflowToReactFlow,
-} from "@vflow/workflow-schema";
-import {
-	addEdge,
-	Background,
-	type Connection,
-	Controls,
-	MiniMap,
-	type Node,
-	ReactFlow,
-	useEdgesState,
-	useNodesState,
-} from "@xyflow/react";
+import { ActionButton, PageHeader, SelectInput, StatusBadge, TextInput, t } from "@vflow/ui";
+import type { NodeCatalogEntry } from "@vflow/workflow-schema";
+import { Background, Controls, MiniMap, ReactFlow } from "@xyflow/react";
 import { BadgeCheck, Code2, FilePlus2, GitBranch, LayoutGrid, Play, Save } from "lucide-react";
-import { type DragEvent, useCallback, useMemo, useRef, useState } from "react";
+import { type DragEvent, useMemo } from "react";
 import {
-	DEFAULT_WORKFLOW,
 	VFlowNodeCard,
 	WorkflowInspector,
 	WorkflowNodePalette,
 	WorkflowYamlPanel,
 } from "../components/WorkflowPanels.js";
-import { apiClient, useAppStore } from "../store/appStore.js";
+import { useAppStore } from "../store/appStore.js";
+import { useWorkflowEditor } from "./useWorkflowEditor.js";
 
 export function WorkflowsView() {
-	const qc = useQueryClient();
-	const { locale, theme, selectedProjectId, liveEvents, openApprovalDrawer } = useAppStore();
-	const initial = useMemo(() => workflowToReactFlow(DEFAULT_WORKFLOW), []);
-	const [nodes, setNodes, onNodesChange] = useNodesState<Node<RFNodeData>>(
-		initial.nodes as Node<RFNodeData>[],
-	);
-	const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>(initial.edges);
-	const [wfName, setWfName] = useState(DEFAULT_WORKFLOW.name);
-	const [selectedNodeId, setSelectedNodeId] = useState<string>("n1");
-	const [selectedEdgeId, setSelectedEdgeId] = useState<string>("");
-	const [showYAML, setShowYAML] = useState(false);
-	const [yamlText, setYamlText] = useState(() => serializeWorkflowYAML(DEFAULT_WORKFLOW));
-	const [dirty, setDirty] = useState(false);
-	const [feedback, setFeedback] = useState("");
-	const [savedId, setSavedId] = useState("");
-	const nodeCounterRef = useRef(nodes.length + 1);
-
-	const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => apiClient.listProjects() });
-	const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => apiClient.listAgents() });
-	const activeProjectId = selectedProjectId || projectsQ.data?.[0]?.id || "";
-	const workflowsQ = useQuery({
-		queryKey: ["workflows", activeProjectId],
-		queryFn: () => apiClient.listWorkflows(activeProjectId || undefined),
-	});
-
+	const { locale, theme } = useAppStore();
+	const ed = useWorkflowEditor();
 	const nodeTypes = useMemo(() => ({ vflow: VFlowNodeCard }), []);
-
-	const liveNodeStatus = useMemo(() => {
-		const map: Record<string, string> = {};
-		for (let i = liveEvents.length - 1; i >= 0; i--) {
-			const evt = liveEvents[i];
-			const nid = evt?.payload?.node_id;
-			if (!nid || !evt) continue;
-			if (evt.type === "node.started") map[nid] = "running";
-			else if (evt.type === "node.completed") map[nid] = "succeeded";
-			else if (evt.type === "node.skipped") map[nid] = "cancelled";
-			else if (evt.type === "execution.failed") map[nid] = "failed";
-		}
-		return map;
-	}, [liveEvents]);
-
-	const renderedNodes = useMemo(
-		() =>
-			nodes.map((n) => ({
-				...n,
-				data: { ...n.data, runStatus: liveNodeStatus[n.id] ?? n.data.runStatus },
-			})),
-		[nodes, liveNodeStatus],
-	);
-
-	const syncYAMLFromGraph = useCallback(
-		(nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[], nextName = wfName) => {
-			const schema = reactFlowToWorkflow(nextNodes as unknown as RFNode[], nextEdges, {
-				name: nextName,
-			});
-			setYamlText(serializeWorkflowYAML(schema));
-			setDirty(true);
-		},
-		[wfName],
-	);
-
-	const onConnect = useCallback(
-		(params: Connection) => {
-			setEdges((eds) => {
-				const next = addEdge(
-					{
-						id: `e-${params.source}-${params.target}-${Date.now()}`,
-						source: params.source,
-						target: params.target,
-					},
-					eds,
-				);
-				syncYAMLFromGraph(nodes, next);
-				return next;
-			});
-		},
-		[nodes, setEdges, syncYAMLFromGraph],
-	);
-
-	const addNodeAt = (entry: NodeCatalogEntry, x?: number, y?: number) => {
-		const id = `n-${entry.type}-${nodeCounterRef.current++}`;
-		const newNode: Node<RFNodeData> = {
-			id,
-			type: "vflow",
-			position: {
-				x: x ?? 100 + (nodes.length % 4) * 200,
-				y: y ?? 80 + Math.floor(nodes.length / 4) * 120,
-			},
-			data: { nodeType: entry.type, label: entry.label, config: { ...entry.defaultConfig } },
-		};
-		const next = [...nodes, newNode];
-		setNodes(next);
-		setSelectedNodeId(id);
-		setSelectedEdgeId("");
-		syncYAMLFromGraph(next, edges);
-	};
 
 	const onDragStartPalette = (e: DragEvent, entry: NodeCatalogEntry) => {
 		e.dataTransfer.setData("application/vflow-node-type", entry.type);
 		e.dataTransfer.effectAllowed = "move";
 	};
 
-	const onDropCanvas = (e: DragEvent<HTMLDivElement>) => {
-		e.preventDefault();
-		const nodeType = e.dataTransfer.getData("application/vflow-node-type");
-		const entry = NODE_CATALOG.find((c) => c.type === nodeType);
-		if (!entry) return;
-		const bounds = e.currentTarget.getBoundingClientRect();
-		addNodeAt(entry, e.clientX - bounds.left - 80, e.clientY - bounds.top - 24);
-	};
-
-	const loadSavedWorkflow = (id: string) => {
-		const wf = (workflowsQ.data ?? []).find((w) => w.id === id);
-		if (!wf) return;
-		try {
-			const parsed = parseWorkflowYAML(wf.definition_yaml);
-			const rf = workflowToReactFlow(parsed);
-			setSavedId(wf.id);
-			setWfName(wf.name);
-			setNodes(rf.nodes as Node<RFNodeData>[]);
-			setEdges(rf.edges);
-			setYamlText(wf.definition_yaml);
-			setDirty(false);
-			setFeedback(`Loaded workflow ${wf.name}`);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Failed to parse workflow YAML");
-		}
-	};
-
-	const handleAutoLayout = () => {
-		const schema = reactFlowToWorkflow(nodes as unknown as RFNode[], edges, { name: wfName });
-		const layout = computeAutoLayout(schema);
-		const next = nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position }));
-		setNodes(next);
-		syncYAMLFromGraph(next, edges);
-	};
-
-	const applyYAML = () => {
-		try {
-			const parsed = parseWorkflowYAML(yamlText);
-			const rf = workflowToReactFlow(parsed);
-			setWfName(parsed.name);
-			setNodes(rf.nodes as Node<RFNodeData>[]);
-			setEdges(rf.edges);
-			setDirty(true);
-			setFeedback("YAML synced to canvas.");
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : "Invalid YAML";
-			setFeedback(msg);
-			toast.error(msg);
-		}
-	};
-
-	const saveMutation = useMutation({
-		mutationFn: async () => {
-			const schema = reactFlowToWorkflow(nodes as unknown as RFNode[], edges, { name: wfName });
-			const yaml = serializeWorkflowYAML(schema);
-			setYamlText(yaml);
-			if (savedId) {
-				return apiClient.updateWorkflow(savedId, {
-					name: wfName,
-					definition_yaml: yaml,
-				});
-			}
-			return apiClient.createWorkflow({
-				project_id: activeProjectId,
-				name: wfName,
-				definition_yaml: yaml,
-			});
-		},
-		onSuccess: (wf) => {
-			setSavedId(wf.id);
-			setDirty(false);
-			setFeedback(`Saved workflow ${wf.id}`);
-			toast.success(`Saved workflow ${wf.name}`);
-			void qc.invalidateQueries({ queryKey: ["workflows"] });
-		},
-		onError: (err) => {
-			const msg = err instanceof Error ? err.message : "Save failed";
-			setFeedback(msg);
-			toast.error(msg);
-		},
-	});
-
-	const ensureSavedId = async () =>
-		!savedId || dirty ? (await saveMutation.mutateAsync()).id : savedId;
-
-	const validateMutation = useMutation({
-		mutationFn: async () => apiClient.validateWorkflow(await ensureSavedId()),
-		onSuccess: (res) => {
-			const msg = res.valid ? `Valid (${res.order?.length ?? 0} nodes)` : `Invalid: ${res.error}`;
-			setFeedback(msg);
-			if (res.valid) toast.success(msg);
-			else toast.error(msg);
-		},
-		onError: (err) => toast.error(err instanceof Error ? err.message : "Validation failed"),
-	});
-
-	const runMutation = useMutation({
-		mutationFn: async () => apiClient.runWorkflow(await ensureSavedId()),
-		onSuccess: (ex) => {
-			const msg = `Execution ${ex.id.slice(0, 8)}: ${tStatus(locale, ex.status)}`;
-			setFeedback(msg);
-			toast.success(msg);
-			void qc.invalidateQueries({ queryKey: ["executions"] });
-			void qc.invalidateQueries({ queryKey: ["approvals"] });
-			if (ex.status === "paused") openApprovalDrawer(null);
-		},
-		onError: (err) => {
-			const msg = err instanceof Error ? err.message : "Run failed";
-			setFeedback(msg);
-			toast.error(msg);
-		},
-	});
-
-	const resetNewWorkflow = () => {
-		const fresh = workflowToReactFlow(DEFAULT_WORKFLOW);
-		setSavedId("");
-		setWfName(DEFAULT_WORKFLOW.name);
-		setNodes(fresh.nodes as Node<RFNodeData>[]);
-		setEdges(fresh.edges);
-		setYamlText(serializeWorkflowYAML(DEFAULT_WORKFLOW));
-		setSelectedNodeId("n1");
-		setSelectedEdgeId("");
-		setDirty(false);
-		setFeedback("");
-	};
-
-	const selectedNode = nodes.find((n) => n.id === selectedNodeId);
-	const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
+	const selectedNode = ed.nodes.find((n) => n.id === ed.selectedNodeId);
+	const selectedEdge = ed.edges.find((e) => e.id === ed.selectedEdgeId);
 
 	return (
 		<div className="flex flex-col gap-3">
@@ -283,47 +33,49 @@ export function WorkflowsView() {
 				title={t(locale, "nav_workflows")}
 				subtitle={t(locale, "workflows_subtitle")}
 				badge={
-					dirty ? <StatusBadge status="partial" label={t(locale, "unsaved_changes")} /> : undefined
+					ed.dirty ? (
+						<StatusBadge status="partial" label={t(locale, "unsaved_changes")} />
+					) : undefined
 				}
 				actions={
 					<>
 						<ActionButton
 							size="sm"
 							icon={<FilePlus2 size={13} aria-hidden="true" />}
-							onClick={resetNewWorkflow}
+							onClick={ed.resetNewWorkflow}
 						>
 							{t(locale, "new_workflow")}
 						</ActionButton>
 						<ActionButton
 							size="sm"
 							icon={<LayoutGrid size={13} aria-hidden="true" />}
-							onClick={handleAutoLayout}
+							onClick={ed.handleAutoLayout}
 						>
 							{t(locale, "auto_layout")}
 						</ActionButton>
 						<ActionButton
 							size="sm"
-							variant={showYAML ? "primary" : "default"}
+							variant={ed.showYAML ? "primary" : "default"}
 							icon={<Code2 size={13} aria-hidden="true" />}
-							onClick={() => setShowYAML((v) => !v)}
+							onClick={() => ed.setShowYAML((v) => !v)}
 						>
 							YAML
 						</ActionButton>
 						<ActionButton
 							size="sm"
 							icon={<Save size={13} aria-hidden="true" />}
-							loading={saveMutation.isPending}
-							disabled={!activeProjectId}
-							onClick={() => saveMutation.mutate()}
+							loading={ed.saveMutation.isPending}
+							disabled={!ed.activeProjectId}
+							onClick={() => ed.saveMutation.mutate()}
 						>
 							{t(locale, "save")}
 						</ActionButton>
 						<ActionButton
 							size="sm"
 							icon={<BadgeCheck size={13} aria-hidden="true" />}
-							loading={validateMutation.isPending}
-							disabled={!activeProjectId}
-							onClick={() => validateMutation.mutate()}
+							loading={ed.validateMutation.isPending}
+							disabled={!ed.activeProjectId}
+							onClick={() => ed.validateMutation.mutate()}
 						>
 							{t(locale, "validate")}
 						</ActionButton>
@@ -331,9 +83,9 @@ export function WorkflowsView() {
 							size="sm"
 							variant="primary"
 							icon={<Play size={13} aria-hidden="true" />}
-							loading={runMutation.isPending}
-							disabled={!activeProjectId}
-							onClick={() => runMutation.mutate()}
+							loading={ed.runMutation.isPending}
+							disabled={!ed.activeProjectId}
+							onClick={() => ed.runMutation.mutate()}
 						>
 							{t(locale, "run")}
 						</ActionButton>
@@ -344,27 +96,27 @@ export function WorkflowsView() {
 			<div className="flex flex-wrap items-center gap-2">
 				<TextInput
 					aria-label="Workflow name"
-					value={wfName}
+					value={ed.wfName}
 					onChange={(e) => {
-						setWfName(e.target.value);
-						syncYAMLFromGraph(nodes, edges, e.target.value);
+						ed.setWfName(e.target.value);
+						ed.syncYAMLFromGraph(ed.nodes, ed.edges, e.target.value);
 					}}
 					className="w-52 font-medium"
 				/>
 				<SelectInput
 					aria-label={t(locale, "saved_workflows")}
-					value={savedId}
-					onChange={(e) => loadSavedWorkflow(e.target.value)}
+					value={ed.savedId}
+					onChange={(e) => ed.loadSavedWorkflow(e.target.value)}
 					className="vf-mono"
 				>
 					<option value="">{t(locale, "saved_workflows")}...</option>
-					{(workflowsQ.data ?? []).map((wf) => (
+					{ed.workflows.map((wf) => (
 						<option key={wf.id} value={wf.id}>
 							{wf.name}
 						</option>
 					))}
 				</SelectInput>
-				{feedback && (
+				{ed.feedback && (
 					<div
 						role="status"
 						aria-live="polite"
@@ -375,7 +127,7 @@ export function WorkflowsView() {
 							color: "var(--vf-accent-fg)",
 						}}
 					>
-						{feedback}
+						{ed.feedback}
 					</div>
 				)}
 			</div>
@@ -384,7 +136,7 @@ export function WorkflowsView() {
 				<WorkflowNodePalette
 					locale={locale}
 					onDragStart={onDragStartPalette}
-					onAddNode={(entry) => addNodeAt(entry)}
+					onAddNode={(entry) => ed.addNodeAt(entry)}
 				/>
 
 				<div
@@ -400,31 +152,31 @@ export function WorkflowsView() {
 						e.preventDefault();
 						e.dataTransfer.dropEffect = "move";
 					}}
-					onDrop={onDropCanvas}
+					onDrop={ed.onDropCanvas}
 				>
 					<ReactFlow
 						className={theme}
-						nodes={renderedNodes}
-						edges={edges}
+						nodes={ed.renderedNodes}
+						edges={ed.edges}
 						nodeTypes={nodeTypes}
-						onNodesChange={onNodesChange}
-						onEdgesChange={onEdgesChange}
+						onNodesChange={ed.onNodesChange}
+						onEdgesChange={ed.onEdgesChange}
 						onNodeDragStop={(_, node) => {
-							const next = nodes.map((n) =>
+							const next = ed.nodes.map((n) =>
 								n.id === node.id ? { ...n, position: node.position } : n,
 							);
-							syncYAMLFromGraph(next, edges);
+							ed.syncYAMLFromGraph(next, ed.edges);
 						}}
-						onNodesDelete={() => setDirty(true)}
-						onEdgesDelete={() => setDirty(true)}
-						onConnect={onConnect}
+						onNodesDelete={() => ed.setDirty(true)}
+						onEdgesDelete={() => ed.setDirty(true)}
+						onConnect={ed.onConnect}
 						onNodeClick={(_, n) => {
-							setSelectedNodeId(n.id);
-							setSelectedEdgeId("");
+							ed.setSelectedNodeId(n.id);
+							ed.setSelectedEdgeId("");
 						}}
 						onEdgeClick={(_, edge) => {
-							setSelectedEdgeId(edge.id);
-							setSelectedNodeId("");
+							ed.setSelectedEdgeId(edge.id);
+							ed.setSelectedNodeId("");
 						}}
 						fitView
 					>
@@ -436,53 +188,53 @@ export function WorkflowsView() {
 
 				<WorkflowInspector
 					locale={locale}
-					agents={agentsQ.data ?? []}
+					agents={ed.agents}
 					selectedNode={selectedNode}
 					selectedEdge={selectedEdge}
 					onUpdateEdgeCondition={(edgeId, condition) => {
-						const next = edges.map((ed) => (ed.id === edgeId ? { ...ed, label: condition } : ed));
-						setEdges(next);
-						syncYAMLFromGraph(nodes, next);
+						const next = ed.edges.map((d) => (d.id === edgeId ? { ...d, label: condition } : d));
+						ed.setEdges(next);
+						ed.syncYAMLFromGraph(ed.nodes, next);
 					}}
 					onDeleteEdge={(edgeId) => {
-						const next = edges.filter((ed) => ed.id !== edgeId);
-						setEdges(next);
-						setSelectedEdgeId("");
-						syncYAMLFromGraph(nodes, next);
+						const next = ed.edges.filter((d) => d.id !== edgeId);
+						ed.setEdges(next);
+						ed.setSelectedEdgeId("");
+						ed.syncYAMLFromGraph(ed.nodes, next);
 					}}
 					onUpdateNodeLabel={(nodeId, label) => {
-						const next = nodes.map((n) =>
+						const next = ed.nodes.map((n) =>
 							n.id === nodeId ? { ...n, data: { ...n.data, label } } : n,
 						);
-						setNodes(next);
-						syncYAMLFromGraph(next, edges);
+						ed.setNodes(next);
+						ed.syncYAMLFromGraph(next, ed.edges);
 					}}
 					onUpdateNodeConfig={(nodeId, key, value) => {
-						const next = nodes.map((n) =>
+						const next = ed.nodes.map((n) =>
 							n.id === nodeId
 								? { ...n, data: { ...n.data, config: { ...n.data.config, [key]: value } } }
 								: n,
 						);
-						setNodes(next);
-						syncYAMLFromGraph(next, edges);
+						ed.setNodes(next);
+						ed.syncYAMLFromGraph(next, ed.edges);
 					}}
 					onDeleteNode={(nodeId) => {
-						const nextNodes = nodes.filter((n) => n.id !== nodeId);
-						const nextEdges = edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
-						setNodes(nextNodes);
-						setEdges(nextEdges);
-						setSelectedNodeId("");
-						syncYAMLFromGraph(nextNodes, nextEdges);
+						const nextNodes = ed.nodes.filter((n) => n.id !== nodeId);
+						const nextEdges = ed.edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
+						ed.setNodes(nextNodes);
+						ed.setEdges(nextEdges);
+						ed.setSelectedNodeId("");
+						ed.syncYAMLFromGraph(nextNodes, nextEdges);
 					}}
 				/>
 			</div>
 
-			{showYAML && (
+			{ed.showYAML && (
 				<WorkflowYamlPanel
 					locale={locale}
-					yamlText={yamlText}
-					onYamlChange={setYamlText}
-					onApply={applyYAML}
+					yamlText={ed.yamlText}
+					onYamlChange={ed.setYamlText}
+					onApply={ed.applyYAML}
 				/>
 			)}
 		</div>

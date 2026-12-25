@@ -1,10 +1,9 @@
 import { ActionButton, PageHeader, SelectInput, StatusBadge, TextInput, t } from "@vflow/ui";
 import type { NodeCatalogEntry } from "@vflow/workflow-schema";
-import { Background, Controls, MiniMap, ReactFlow } from "@xyflow/react";
 import { BadgeCheck, Code2, FilePlus2, GitBranch, LayoutGrid, Play, Save } from "lucide-react";
-import { type DragEvent, useMemo } from "react";
+import type { DragEvent } from "react";
 import {
-	VFlowNodeCard,
+	WorkflowCanvas,
 	WorkflowInspector,
 	WorkflowNodePalette,
 	WorkflowYamlPanel,
@@ -15,7 +14,6 @@ import { useWorkflowEditor } from "./useWorkflowEditor.js";
 export function WorkflowsView() {
 	const { locale, theme } = useAppStore();
 	const ed = useWorkflowEditor();
-	const nodeTypes = useMemo(() => ({ vflow: VFlowNodeCard }), []);
 
 	const onDragStartPalette = (e: DragEvent, entry: NodeCatalogEntry) => {
 		e.dataTransfer.setData("application/vflow-node-type", entry.type);
@@ -132,65 +130,60 @@ export function WorkflowsView() {
 				)}
 			</div>
 
-			<div className="grid grid-cols-1 gap-3 md:grid-cols-[196px_1fr_240px]">
+			<div className="grid grid-cols-1 gap-3 md:grid-cols-[224px_1fr_260px] xl:grid-cols-[240px_1fr_284px]">
 				<WorkflowNodePalette
 					locale={locale}
 					onDragStart={onDragStartPalette}
 					onAddNode={(entry) => ed.addNodeAt(entry)}
 				/>
 
-				<div
-					role="application"
-					aria-label="Workflow canvas"
-					className="h-[520px] min-h-[420px] overflow-hidden rounded-lg md:h-[calc(100vh-225px)]"
-					style={{
-						border: "1px solid var(--vf-border)",
-						background: "var(--vf-surface-sunken)",
-						boxShadow: "var(--vf-shadow-sm)",
+				<WorkflowCanvas
+					locale={locale}
+					theme={theme}
+					nodes={ed.renderedNodes}
+					edges={ed.edges}
+					onNodesChange={ed.onNodesChange}
+					onEdgesChange={ed.onEdgesChange}
+					onNodeDragStop={(_, node) => {
+						const next = ed.nodes.map((n) =>
+							n.id === node.id ? { ...n, position: node.position } : n,
+						);
+						ed.syncYAMLFromGraph(next, ed.edges);
 					}}
-					onDragOver={(e) => {
-						e.preventDefault();
-						e.dataTransfer.dropEffect = "move";
+					onNodesDelete={() => ed.setDirty(true)}
+					onEdgesDelete={() => ed.setDirty(true)}
+					onConnect={ed.onConnect}
+					onNodeClick={(nodeId) => {
+						ed.setSelectedNodeId(nodeId);
+						ed.setSelectedEdgeId("");
+					}}
+					onEdgeClick={(edgeId) => {
+						ed.setSelectedEdgeId(edgeId);
+						ed.setSelectedNodeId("");
+					}}
+					onPaneClick={() => {
+						ed.setSelectedNodeId("");
+						ed.setSelectedEdgeId("");
 					}}
 					onDrop={ed.onDropCanvas}
-				>
-					<ReactFlow
-						className={theme}
-						nodes={ed.renderedNodes}
-						edges={ed.edges}
-						nodeTypes={nodeTypes}
-						onNodesChange={ed.onNodesChange}
-						onEdgesChange={ed.onEdgesChange}
-						onNodeDragStop={(_, node) => {
-							const next = ed.nodes.map((n) =>
-								n.id === node.id ? { ...n, position: node.position } : n,
-							);
-							ed.syncYAMLFromGraph(next, ed.edges);
-						}}
-						onNodesDelete={() => ed.setDirty(true)}
-						onEdgesDelete={() => ed.setDirty(true)}
-						onConnect={ed.onConnect}
-						onNodeClick={(_, n) => {
-							ed.setSelectedNodeId(n.id);
-							ed.setSelectedEdgeId("");
-						}}
-						onEdgeClick={(_, edge) => {
-							ed.setSelectedEdgeId(edge.id);
-							ed.setSelectedNodeId("");
-						}}
-						fitView
-					>
-						<MiniMap />
-						<Controls />
-						<Background color="var(--vf-border-strong)" gap={20} size={1.2} />
-					</ReactFlow>
-				</div>
+					onAutoLayout={ed.handleAutoLayout}
+				/>
 
 				<WorkflowInspector
 					locale={locale}
 					agents={ed.agents}
+					nodes={ed.renderedNodes}
+					edges={ed.edges}
 					selectedNode={selectedNode}
 					selectedEdge={selectedEdge}
+					onSelectNode={(nodeId) => {
+						ed.setSelectedNodeId(nodeId);
+						ed.setSelectedEdgeId("");
+					}}
+					onSelectEdge={(edgeId) => {
+						ed.setSelectedEdgeId(edgeId);
+						ed.setSelectedNodeId("");
+					}}
 					onUpdateEdgeCondition={(edgeId, condition) => {
 						const next = ed.edges.map((d) => (d.id === edgeId ? { ...d, label: condition } : d));
 						ed.setEdges(next);
@@ -218,6 +211,7 @@ export function WorkflowsView() {
 						ed.setNodes(next);
 						ed.syncYAMLFromGraph(next, ed.edges);
 					}}
+					onDuplicateNode={ed.duplicateNode}
 					onDeleteNode={(nodeId) => {
 						const nextNodes = ed.nodes.filter((n) => n.id !== nodeId);
 						const nextEdges = ed.edges.filter((e) => e.source !== nodeId && e.target !== nodeId);

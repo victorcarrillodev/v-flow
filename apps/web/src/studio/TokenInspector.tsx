@@ -221,8 +221,8 @@ export function TokenInspector({
 							onChange={(e) => {
 								const md = Number(e.target.value);
 								onChangeToken("radiusMd", md);
-								onChangeToken("radiusSm", Math.max(2, md - 3));
-								onChangeToken("radiusLg", md + 2);
+								onChangeToken("radiusSm", Math.max(2, md - 6));
+								onChangeToken("radiusLg", md + 6);
 							}}
 						/>
 					</label>

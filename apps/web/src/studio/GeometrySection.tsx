@@ -16,24 +16,44 @@ const SPACE_TOKENS = [
 
 const SHADOW_LEVELS = [
 	{
+		token: "--vf-shadow-none",
+		title: "Nivel 0 · Sin elevación",
+		usedIn: "Lienzo base y bloques planos",
+		surface: "var(--vf-surface-sunken)",
+		border: "var(--vf-border-subtle)",
+		lift: "translateY(0px)",
+	},
+	{
 		token: "--vf-shadow-xs",
 		title: "Nivel 1 · Sutil",
 		usedIn: "Botones y tarjetas en reposo",
+		surface: "var(--vf-surface)",
+		border: "var(--vf-border-subtle)",
+		lift: "translateY(-1px)",
 	},
 	{
 		token: "--vf-shadow-sm",
 		title: "Nivel 2 · Panel",
-		usedIn: "Paneles principales y hover de tarjetas",
+		usedIn: "Paneles principales y hover",
+		surface: "var(--vf-surface-elevated)",
+		border: "var(--vf-border)",
+		lift: "translateY(-2px)",
 	},
 	{
 		token: "--vf-shadow-md",
 		title: "Nivel 3 · Flotante",
-		usedIn: "Tooltips, toasts y KPIs en hover",
+		usedIn: "Tooltips, toasts y KPIs hover",
+		surface: "var(--vf-surface-elevated)",
+		border: "var(--vf-border-strong)",
+		lift: "translateY(-4px)",
 	},
 	{
 		token: "--vf-shadow-lg",
 		title: "Nivel 4 · Modal",
-		usedIn: "Diálogos, drawers y Command Palette (Ctrl+K)",
+		usedIn: "Diálogos, drawers y Ctrl+K",
+		surface: "var(--vf-surface-hover)",
+		border: "var(--vf-border-strong)",
+		lift: "translateY(-6px)",
 	},
 ];
 
@@ -162,25 +182,29 @@ export function GeometrySection({
 				{/* Shadows */}
 				<div>
 					<div className="vf-type-label mb-2">
-						Elevación y sombras (nivel activo: <span className="vf-mono">{tokens.shadowLevel}</span>
-						)
+						Elevación y sombras graduales (de Nivel 0 plana a Nivel 4 modal · activo:{" "}
+						<span className="vf-mono">{tokens.shadowLevel}</span>)
 					</div>
-					<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+					<div
+						className="grid grid-cols-1 gap-3 rounded-md p-4 sm:grid-cols-2 lg:grid-cols-5"
+						style={{ background: "var(--vf-bg)", border: "1px solid var(--vf-border-subtle)" }}
+					>
 						{SHADOW_LEVELS.map((sh) => (
 							<div
 								key={sh.token}
 								className="rounded-md p-3 text-sm"
 								style={{
-									background: "var(--vf-surface)",
-									border: "1px solid var(--vf-border)",
+									background: sh.surface,
+									border: `1px solid ${sh.border}`,
 									boxShadow: `var(${sh.token})`,
+									transform: sh.lift,
 								}}
 							>
 								<div className="font-semibold">{sh.title}</div>
 								<div className="mt-0.5 text-xs" style={{ color: "var(--vf-text-secondary)" }}>
 									{sh.usedIn}
 								</div>
-								<div className="vf-mono mt-1 text-xs" style={{ color: "var(--vf-text-muted)" }}>
+								<div className="vf-mono mt-1.5 text-xs" style={{ color: "var(--vf-text-muted)" }}>
 									{sh.token}
 								</div>
 							</div>

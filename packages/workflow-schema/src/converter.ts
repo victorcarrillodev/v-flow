@@ -124,7 +124,7 @@ export function computeAutoLayout(schema: WorkflowSchema): Record<string, NodeLa
 		const rowBand = Math.floor(rawLevel / 5);
 		const row = colCounts.get(rawLevel) ?? 0;
 		colCounts.set(rawLevel, row + 1);
-		layout[n.id] = { x: col * 240 + 40, y: (rowBand * 2 + row) * 130 + 60 };
+		layout[n.id] = { x: col * 284 + 40, y: (rowBand * 2 + row) * 156 + 56 };
 	}
 	return layout;
 }

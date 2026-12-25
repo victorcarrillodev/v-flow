@@ -1,15 +1,6 @@
+import { ActionButton, type Locale, SimpleTooltip, toast } from "@vflow/ui";
 import {
-	ActionButton,
-	getWorkflowNodeTone,
-	IconWell,
-	type Locale,
-	SimpleTooltip,
-	StatusBadge,
-	TONE_VARS,
-	toast,
-	WorkflowNodeIcon,
-} from "@vflow/ui";
-import {
+	computeAutoLayout,
 	NODE_CATALOG,
 	type RFEdge,
 	type RFNode,
@@ -18,17 +9,7 @@ import {
 	serializeWorkflowYAML,
 	workflowToReactFlow,
 } from "@vflow/workflow-schema";
-import {
-	addEdge,
-	Background,
-	type Connection,
-	Controls,
-	MiniMap,
-	type Node,
-	ReactFlow,
-	useEdgesState,
-	useNodesState,
-} from "@xyflow/react";
+import { addEdge, type Connection, type Node, useEdgesState, useNodesState } from "@xyflow/react";
 import {
 	Activity,
 	Bot,
@@ -42,13 +23,15 @@ import {
 import { useMemo, useState } from "react";
 import { AppTopbar } from "../components/AppTopbar.js";
 import { RunDetailsPanels } from "../components/RunDetailsPanels.js";
+import { WORKFLOW_NODE_ARCHETYPE } from "../components/WorkflowNodes.js";
 import {
-	VFlowNodeCard,
+	WorkflowCanvas,
 	WorkflowInspector,
 	WorkflowNodePalette,
+	WorkflowNodeVisual,
 	WorkflowYamlPanel,
 } from "../components/WorkflowPanels.js";
-import { StudioSection } from "./StudioSection.js";
+import { StudioSection, SubLabel } from "./StudioSection.js";
 import {
 	MOCK_AGENTS,
 	MOCK_APPROVALS,
@@ -112,7 +95,6 @@ export function OrganismSections({
 	const [selectedEdgeId, setSelectedEdgeId] = useState("");
 	const [showYaml, setShowYaml] = useState(false);
 	const [yamlText, setYamlText] = useState(() => serializeWorkflowYAML(MOCK_MINI_WORKFLOW));
-	const nodeTypes = useMemo(() => ({ vflow: VFlowNodeCard }), []);
 
 	const syncYaml = (nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[]) => {
 		const schema = reactFlowToWorkflow(nextNodes as unknown as RFNode[], nextEdges, {
@@ -271,56 +253,37 @@ export function OrganismSections({
 				onChangeReview={(next) => onChangeReview("organisms-workflow", next)}
 			>
 				<div className="flex flex-col gap-4">
-					<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-						{NODE_CATALOG.map((entry, idx) => {
-							const tone = getWorkflowNodeTone(entry.type);
-							const v = TONE_VARS[tone];
-							const selected = idx === 1;
-							return (
-								<div
-									key={entry.type}
-									className="relative overflow-hidden rounded-md px-3 py-2"
-									style={{
-										background: "var(--vf-surface-elevated)",
-										border: `1.5px solid ${selected ? "var(--vf-accent)" : v.border}`,
-										boxShadow: selected
-											? "0 0 0 3px var(--vf-accent-glow), var(--vf-shadow-md)"
-											: "var(--vf-shadow-sm)",
-									}}
-								>
-									<span
-										aria-hidden="true"
-										className="absolute inset-y-0 left-0 w-[3px]"
-										style={{ background: v.solid }}
+					<div>
+						<SubLabel
+							name="10 Arquetipos Geométricos de Nodo (WorkflowNodeVisual)"
+							description="Cada uno de los 10 tipos tiene silueta geométrica propia, borde y jerarquía visual"
+						/>
+						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+							{NODE_CATALOG.map((entry) => (
+								<div key={entry.type} className="flex flex-col gap-1.5">
+									<WorkflowNodeVisual
+										nodeType={entry.type}
+										label={entry.label}
+										config={entry.defaultConfig}
+										selected={entry.type === "agent"}
+										runStatus={entry.type === "task" ? "running" : undefined}
 									/>
-									<div className="flex items-center gap-2 pl-1">
-										<IconWell tone={tone} size="sm">
-											<WorkflowNodeIcon type={entry.type} size={13} />
-										</IconWell>
-										<div className="min-w-0">
-											<div
-												className="vf-mono text-xs font-semibold uppercase"
-												style={{ color: v.fg }}
-											>
-												{entry.type}
-											</div>
-											<div className="truncate text-sm font-semibold">{entry.label}</div>
-										</div>
-									</div>
-									{idx === 2 && (
-										<div className="mt-1.5 pl-1">
-											<StatusBadge status="running" />
-										</div>
-									)}
+									<span
+										className="vf-mono px-1 text-[10px]"
+										style={{ color: "var(--vf-text-muted)" }}
+									>
+										{WORKFLOW_NODE_ARCHETYPE[entry.type].shapeName[locale === "es" ? "es" : "en"]}
+									</span>
 								</div>
-							);
-						})}
+							))}
+						</div>
 					</div>
 
 					<div className="flex items-center justify-between gap-2">
-						<span className="vf-mono text-xs" style={{ color: "var(--vf-text-muted)" }}>
-							Canvas interactivo (haz clic en un nodo o arista para editarlo en el Inspector)
-						</span>
+						<SubLabel
+							name="WorkflowNodePalette + WorkflowCanvas + WorkflowInspector"
+							description="Aristas gruesas direccionales (3.5px / 4.5px), gradiente origen→destino, toolbar flotante y navegación conectada"
+						/>
 						<ActionButton
 							size="sm"
 							variant={showYaml ? "primary" : "default"}
@@ -331,7 +294,7 @@ export function OrganismSections({
 						</ActionButton>
 					</div>
 
-					<div className="grid grid-cols-1 gap-3 md:grid-cols-[190px_1fr_230px]">
+					<div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_1fr_256px]">
 						<WorkflowNodePalette
 							locale={locale === "es" ? "es" : "en"}
 							onDragStart={(e, entry) => {
@@ -344,7 +307,7 @@ export function OrganismSections({
 									{
 										id,
 										type: "vflow",
-										position: { x: 80 + (nodes.length % 3) * 180, y: 60 + nodes.length * 40 },
+										position: { x: 80 + (nodes.length % 3) * 200, y: 60 + nodes.length * 40 },
 										data: {
 											nodeType: entry.type,
 											label: entry.label,
@@ -358,42 +321,53 @@ export function OrganismSections({
 							}}
 						/>
 
-						<div
-							className="h-[360px] overflow-hidden rounded-lg"
-							style={{
-								border: "1px solid var(--vf-border)",
-								background: "var(--vf-surface-sunken)",
+						<WorkflowCanvas
+							locale={locale === "es" ? "es" : "en"}
+							theme={theme}
+							nodes={nodes}
+							edges={edges}
+							onNodesChange={onNodesChange}
+							onEdgesChange={onEdgesChange}
+							onConnect={onConnect}
+							onNodeClick={(nodeId) => {
+								setSelectedNodeId(nodeId);
+								setSelectedEdgeId("");
 							}}
-						>
-							<ReactFlow
-								className={theme}
-								nodes={nodes}
-								edges={edges}
-								nodeTypes={nodeTypes}
-								onNodesChange={onNodesChange}
-								onEdgesChange={onEdgesChange}
-								onConnect={onConnect}
-								onNodeClick={(_, n) => {
-									setSelectedNodeId(n.id);
-									setSelectedEdgeId("");
-								}}
-								onEdgeClick={(_, edge) => {
-									setSelectedEdgeId(edge.id);
-									setSelectedNodeId("");
-								}}
-								fitView
-							>
-								<MiniMap />
-								<Controls />
-								<Background color="var(--vf-border-strong)" gap={20} size={1.2} />
-							</ReactFlow>
-						</div>
+							onEdgeClick={(edgeId) => {
+								setSelectedEdgeId(edgeId);
+								setSelectedNodeId("");
+							}}
+							onPaneClick={() => {
+								setSelectedNodeId("");
+								setSelectedEdgeId("");
+							}}
+							onAutoLayout={() => {
+								const schema = reactFlowToWorkflow(nodes as unknown as RFNode[], edges, {
+									name: MOCK_MINI_WORKFLOW.name,
+								});
+								const layout = computeAutoLayout(schema);
+								const next = nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position }));
+								setNodes(next);
+								syncYaml(next, edges);
+							}}
+							className="h-[460px]"
+						/>
 
 						<WorkflowInspector
 							locale={locale === "es" ? "es" : "en"}
 							agents={MOCK_AGENTS}
+							nodes={nodes}
+							edges={edges}
 							selectedNode={selectedNode}
 							selectedEdge={selectedEdge}
+							onSelectNode={(nodeId) => {
+								setSelectedNodeId(nodeId);
+								setSelectedEdgeId("");
+							}}
+							onSelectEdge={(edgeId) => {
+								setSelectedEdgeId(edgeId);
+								setSelectedNodeId("");
+							}}
 							onUpdateEdgeCondition={(edgeId, cond) => {
 								const next = edges.map((ed) => (ed.id === edgeId ? { ...ed, label: cond } : ed));
 								setEdges(next);

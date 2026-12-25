@@ -86,6 +86,11 @@ func newDaemonCommand(version string) *cobra.Command {
 			registry.Register(cliagent.NewOpenCode(""))
 			registry.Register(cliagent.NewCodex(""))
 			registry.Register(cliagent.NewGemini(""))
+			registry.Register(cliagent.NewAntigravity(""))
+			registry.Register(cliagent.NewAider(""))
+			registry.Register(cliagent.NewCursor(""))
+			registry.Register(cliagent.NewCopilot(""))
+			registry.Register(cliagent.NewQwen(""))
 
 			// Reload any persisted generic-cli agents from SQLite.
 			if existingAgents, err := db.ListAgents(ctx); err == nil {

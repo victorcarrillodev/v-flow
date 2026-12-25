@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+	ActionButton,
 	AnsiLogConsole,
 	CapabilityCategoryIcon,
 	CommandPalette,
@@ -9,8 +10,10 @@ import {
 	IconWell,
 	Kbd,
 	PageHeader,
+	SimpleTooltip,
 	StatCard,
 	StatusBadge,
+	TooltipProvider,
 	t,
 	VFlowBrandMark,
 	WorkflowNodeIcon,
@@ -52,6 +55,12 @@ describe("@vflow/ui components", () => {
 		expect(screen.getByText("12")).toBeTruthy();
 		expect(screen.getByText("Ctrl+K")).toBeTruthy();
 		expect(container.querySelectorAll("svg").length).toBeGreaterThanOrEqual(3);
+		const highlightedCard = container.querySelector(
+			".vf-stat-card[data-highlighted='true']",
+		) as HTMLElement | null;
+		expect(highlightedCard).toBeTruthy();
+		expect(highlightedCard?.style.boxShadow).toContain("inset 0 6px 0 0");
+		expect(highlightedCard?.style.borderTopColor).toBeTruthy();
 	});
 
 	it("toggles DiffViewer between unified and side-by-side", () => {
@@ -94,5 +103,20 @@ describe("@vflow/ui components", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 		fireEvent.keyDown(combobox, { key: "Escape" });
 		expect(onClose).toHaveBeenCalledTimes(2);
+	});
+
+	it("opens SimpleTooltip when wrapping ActionButton", async () => {
+		render(
+			<TooltipProvider>
+				<SimpleTooltip label="Tooltip text">
+					<ActionButton>Trigger</ActionButton>
+				</SimpleTooltip>
+			</TooltipProvider>,
+		);
+		const btn = screen.getByRole("button", { name: "Trigger" });
+		expect(btn.getAttribute("data-state")).toBe("closed");
+		fireEvent.focus(btn);
+		expect(await screen.findByRole("tooltip")).toBeTruthy();
+		expect(btn.getAttribute("data-state")).toBe("instant-open");
 	});
 });

@@ -113,6 +113,27 @@ export function useWorkflowEditor() {
 		syncYAMLFromGraph(next, edges);
 	};
 
+	const duplicateNode = (nodeId: string) => {
+		const orig = nodes.find((n) => n.id === nodeId);
+		if (!orig) return;
+		const id = `n-${orig.data.nodeType}-${nodeCounterRef.current++}`;
+		const copy: Node<RFNodeData> = {
+			id,
+			type: "vflow",
+			position: { x: orig.position.x + 48, y: orig.position.y + 48 },
+			data: {
+				nodeType: orig.data.nodeType,
+				label: `${orig.data.label} (copy)`,
+				config: { ...orig.data.config },
+			},
+		};
+		const next = [...nodes, copy];
+		setNodes(next);
+		setSelectedNodeId(id);
+		setSelectedEdgeId("");
+		syncYAMLFromGraph(next, edges);
+	};
+
 	const onDropCanvas = (e: DragEvent<HTMLDivElement>) => {
 		e.preventDefault();
 		const nodeType = e.dataTransfer.getData("application/vflow-node-type");
@@ -264,6 +285,7 @@ export function useWorkflowEditor() {
 		syncYAMLFromGraph,
 		onConnect,
 		addNodeAt,
+		duplicateNode,
 		onDropCanvas,
 		loadSavedWorkflow,
 		handleAutoLayout,

@@ -31,13 +31,13 @@ Primitive (--vf-p-*)  →  Semantic 6-part (--vf-*)  →  Component (--vf-c-* / 
 | --- | --- | --- | --- | --- |
 | `bg` / `sunken` / `surface` / `elevated` | Profundidad de lienzo y paneles | `#05070b` / `#0b0f16` / `#111722` / `#18202f` | `#e9eef5` / `#f1f5f9` / `#ffffff` / `#f8fafc` | Base |
 | `text` / `secondary` / `muted` / `subtle` | Jerarquía tipográfica (4 niveles) | `#f4f7fb` / `#c5d1e2` / `#94a6be` / `#72859e` | `#0b1220` / `#334155` / `#4f6078` / `#64748b` | `≥ 4.6:1` (`subtle` ≥ `4.6:1`) |
-| `accent` | CTA primario, foco, selección | `#38bdf8` / `#7dd3fc` | `#0369a1` / `#0369a1` | `≥ 5.9:1` |
-| `running` | Ejecución activa | `#38bdf8` / `#7dd3fc` | `#0369a1` / `#0369a1` | `≥ 5.9:1` |
+| `accent` | CTA primario, foco, selección (azul cobalto) | `#60a5fa` / `#93c5fd` | `#2563eb` / `#1d4ed8` | `≥ 5.2:1` |
+| `running` | Ejecución activa (magenta / rosa) | `#f472b6` / `#f9a8d4` | `#be185d` / `#be185d` | `≥ 6.1:1` |
 | `verifying` | Verificación y gobernanza | `#a78bfa` / `#c4b5fd` | `#6d28d9` / `#6d28d9` | `≥ 6.1:1` |
-| `approval` | Gates humanos (`needs_approval`) | `#f59e0b` / `#fcd34d` | `#b45309` / `#92400e` | `≥ 5.02:1` |
+| `approval` | Gates humanos (`needs_approval`, ámbar dorado suave) | `#e5a93c` / `#f3c978` | `#b45309` / `#92400e` | `≥ 5.0:1` |
 | `succeeded` | Completado, confiable, healthy | `#10b981` / `#34d399` | `#047857` / `#047857` | `≥ 5.4:1` |
 | `failed` | Error, `quarantined`, `rejected` | `#ef4444` / `#fca5a5` | `#b91c1c` / `#b91c1c` | `≥ 5.1:1` |
-| `interrupted` | Interrumpido, bloqueado, pausado | `#fb923c` / `#fdba74` | `#c2410c` / `#9a3412` | `≥ 5.0:1` |
+| `interrupted` | Interrumpido, bloqueado, pausado (cobre apagado) | `#c28466` / `#dba88f` | `#8c4f35` / `#733f29` | `≥ 5.2:1` |
 
 ---
 
@@ -48,7 +48,7 @@ Primitive (--vf-p-*)  →  Semantic 6-part (--vf-*)  →  Component (--vf-c-* / 
 - **Estados:** `StatusBadge` combina color + icono SVG (`Activity`, `ShieldCheck`, `ShieldAlert`, `CheckCircle2`, `XCircle`, `AlertOctagon`, `PauseCircle`, `Ban`, `CircleDot`) para no depender nunca solo del color.
 - **Workflows (10 nodos):** `Zap` (`trigger`), `Bot` (`agent`), `ListTodo` (`task`), `GitFork` (`condition`), `GitMerge` (`parallel_merge`), `Layers` (`capability_resolver`), `UserCheck` (`approval`), `BadgeCheck` (`verification`), `GitBranch` (`git_operation`), `Flag` (`end`).
 - **Capabilities (7 categorías):** `Sparkles` (`skill`), `FolderCode` (`project_skill`), `Webhook` (`hook`), `Plug` (`mcp`), `Scale` (`rule`), `Wrench` (`tool`), `Puzzle` (`extension`).
-- **Agentes:** `Sparkles` (`claude`), `Terminal` (`codex`), `Cpu` (`gemini`), `Code2` (`opencode`), `SquareTerminal` (`generic-cli`), `FlaskConical` (`mock`).
+- **Agentes (`ProviderMarks.tsx` + fallback):** `ClaudeMark` (`claude`), `CodexMark` (`codex`), `GeminiMark` (`gemini`), `OpenCodeMark` (`opencode`), `AntigravityMark` (`antigravity`), `AiderMark` (`aider`), `CursorMark` (`cursor`), `CopilotMark` (`copilot`), `QwenMark` (`qwen`), `SquareTerminal` (`generic-cli`), `FlaskConical` (`mock`).
 
 ---
 

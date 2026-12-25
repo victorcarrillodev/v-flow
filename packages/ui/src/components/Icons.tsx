@@ -6,8 +6,6 @@ import {
 	Bot,
 	CheckCircle2,
 	CircleDot,
-	Code2,
-	Cpu,
 	Flag,
 	FlaskConical,
 	FolderCode,
@@ -27,15 +25,25 @@ import {
 	ShieldCheck,
 	Sparkles,
 	SquareTerminal,
-	Terminal,
 	UserCheck,
 	Webhook,
 	Wrench,
 	XCircle,
 	Zap,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { cn } from "../lib/cn.js";
+import {
+	AiderMark,
+	AntigravityMark,
+	ClaudeMark,
+	CodexMark,
+	CopilotMark,
+	CursorMark,
+	GeminiMark,
+	OpenCodeMark,
+	QwenMark,
+} from "./ProviderMarks.js";
 
 export type SemanticTone =
 	| "accent"
@@ -250,11 +258,19 @@ export function CapabilityCategoryIcon({
 	return <Icon size={size} aria-hidden="true" className="shrink-0" />;
 }
 
-const AGENT_ADAPTER_ICONS: Record<string, LucideIcon> = {
-	claude: Sparkles,
-	codex: Terminal,
-	gemini: Cpu,
-	opencode: Code2,
+const AGENT_ADAPTER_ICONS: Record<
+	string,
+	ComponentType<{ size?: number; "aria-hidden"?: boolean; className?: string }>
+> = {
+	claude: ClaudeMark,
+	codex: CodexMark,
+	gemini: GeminiMark,
+	opencode: OpenCodeMark,
+	antigravity: AntigravityMark,
+	aider: AiderMark,
+	cursor: CursorMark,
+	copilot: CopilotMark,
+	qwen: QwenMark,
 	"generic-cli": SquareTerminal,
 	mock: FlaskConical,
 };
@@ -267,5 +283,5 @@ export function AgentAdapterIcon({
 	size?: number;
 }) {
 	const Icon = AGENT_ADAPTER_ICONS[adapterType] ?? Bot;
-	return <Icon size={size} aria-hidden="true" className="shrink-0" />;
+	return <Icon size={size} aria-hidden={true} className="shrink-0" />;
 }

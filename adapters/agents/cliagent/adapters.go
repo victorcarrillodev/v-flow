@@ -108,6 +108,7 @@ func commonUserBinDirs() []string {
 		filepath.Join(home, ".cargo", "bin"),
 		filepath.Join(home, ".volta", "bin"),
 		filepath.Join(home, ".opencode", "bin"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "bin"),
 		"/usr/local/bin",
 	}
 	if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil {
@@ -281,6 +282,95 @@ func NewGemini(binaryPath string) *Adapter {
 		Name:            "Gemini CLI",
 		AdapterType:     "gemini",
 		DefaultBinary:   "gemini",
+		BinaryPath:      binaryPath,
+		NetworkRequired: true,
+		Capabilities:    []string{"code", "plan", "json"},
+		BuildArgs: func(req domain.AgentRunRequest) []string {
+			return []string{"-p", req.Prompt, "--output-format", "json"}
+		},
+	})
+}
+
+// NewAntigravity returns the Antigravity CLI (agy) adapter.
+func NewAntigravity(binaryPath string) *Adapter {
+	return New(Spec{
+		ID:              "antigravity",
+		Name:            "Antigravity CLI",
+		AdapterType:     "antigravity",
+		DefaultBinary:   "agy",
+		BinaryPath:      binaryPath,
+		NetworkRequired: true,
+		Capabilities:    []string{"code", "plan", "stream-json"},
+		BuildArgs: func(req domain.AgentRunRequest) []string {
+			if req.Mode == "plan" {
+				return []string{"-p", req.Prompt, "--output-format", "json", "--mode", "plan"}
+			}
+			return []string{"-p", req.Prompt, "--output-format", "stream-json"}
+		},
+	})
+}
+
+// NewAider returns the Aider CLI adapter.
+func NewAider(binaryPath string) *Adapter {
+	return New(Spec{
+		ID:              "aider",
+		Name:            "Aider CLI",
+		AdapterType:     "aider",
+		DefaultBinary:   "aider",
+		BinaryPath:      binaryPath,
+		NetworkRequired: true,
+		Capabilities:    []string{"code", "plan"},
+		BuildArgs: func(req domain.AgentRunRequest) []string {
+			if req.Mode == "plan" {
+				return []string{"--message", req.Prompt, "--chat-mode", "ask", "--yes-always", "--no-stream"}
+			}
+			return []string{"--message", req.Prompt, "--yes-always", "--no-auto-commits", "--no-stream"}
+		},
+	})
+}
+
+// NewCursor returns the Cursor Agent CLI adapter.
+func NewCursor(binaryPath string) *Adapter {
+	return New(Spec{
+		ID:              "cursor",
+		Name:            "Cursor Agent CLI",
+		AdapterType:     "cursor",
+		DefaultBinary:   "cursor-agent",
+		BinaryPath:      binaryPath,
+		NetworkRequired: true,
+		Capabilities:    []string{"code", "plan", "stream-json"},
+		BuildArgs: func(req domain.AgentRunRequest) []string {
+			if req.Mode == "plan" {
+				return []string{"-p", req.Prompt, "--output-format", "json"}
+			}
+			return []string{"-p", req.Prompt, "--output-format", "stream-json"}
+		},
+	})
+}
+
+// NewCopilot returns the GitHub Copilot CLI adapter.
+func NewCopilot(binaryPath string) *Adapter {
+	return New(Spec{
+		ID:              "copilot",
+		Name:            "GitHub Copilot CLI",
+		AdapterType:     "copilot",
+		DefaultBinary:   "copilot",
+		BinaryPath:      binaryPath,
+		NetworkRequired: true,
+		Capabilities:    []string{"code", "plan"},
+		BuildArgs: func(req domain.AgentRunRequest) []string {
+			return []string{"-p", req.Prompt}
+		},
+	})
+}
+
+// NewQwen returns the Qwen Code CLI adapter.
+func NewQwen(binaryPath string) *Adapter {
+	return New(Spec{
+		ID:              "qwen",
+		Name:            "Qwen Code CLI",
+		AdapterType:     "qwen",
+		DefaultBinary:   "qwen",
 		BinaryPath:      binaryPath,
 		NetworkRequired: true,
 		Capabilities:    []string{"code", "plan", "json"},

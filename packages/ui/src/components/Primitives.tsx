@@ -1,5 +1,5 @@
 import { AlertCircle, Inbox, Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from "react";
 import { cn } from "../lib/cn.js";
 import { getStatusMeta, IconWell, type SemanticTone, StatusIcon, TONE_VARS } from "./Icons.js";
 
@@ -10,15 +10,15 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
 		<span
 			className="vf-badge vf-mono"
 			style={{
-				color: v.fg,
-				background: v.bg,
-				border: `1px solid ${v.border}`,
+				color: v.on,
+				background: v.solid,
+				border: "none",
 			}}
 		>
 			{meta.pulse ? (
 				<span
 					className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full"
-					style={{ background: v.solid }}
+					style={{ background: v.on }}
 					aria-hidden="true"
 				/>
 			) : (
@@ -97,51 +97,55 @@ const BUTTON_VARIANTS: Record<string, string> = {
 };
 
 const BUTTON_SIZES: Record<string, string> = {
-	sm: "px-3 py-1.5 text-[13.5px]",
-	md: "px-3.5 py-2 text-[14.5px]",
+	sm: "px-2.5 py-1 text-[13px]",
+	md: "px-3 py-1.5 text-[13.5px]",
 };
 
-export function ActionButton({
-	children,
-	icon,
-	onClick,
-	variant = "default",
-	size = "md",
-	disabled = false,
-	loading = false,
-	type = "button",
-	className,
-	title,
-	ariaLabel,
-}: {
+export type ActionButtonProps = ComponentPropsWithoutRef<"button"> & {
 	children: ReactNode;
 	icon?: ReactNode;
-	onClick?: () => void;
 	variant?: "default" | "primary" | "amber" | "success" | "danger" | "ghost";
 	size?: "sm" | "md";
-	disabled?: boolean;
 	loading?: boolean;
-	type?: "button" | "submit";
-	className?: string;
-	title?: string;
 	ariaLabel?: string;
-}) {
+};
+
+export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(function ActionButton(
+	{
+		children,
+		icon,
+		onClick,
+		variant = "default",
+		size = "md",
+		disabled = false,
+		loading = false,
+		type = "button",
+		className,
+		title,
+		ariaLabel,
+		"aria-label": nativeAriaLabel,
+		...rest
+	},
+	ref,
+) {
 	const isDisabled = disabled || loading;
 	return (
 		<button
+			ref={ref}
 			type={type}
 			disabled={isDisabled}
 			aria-busy={loading || undefined}
-			aria-label={ariaLabel}
+			aria-label={ariaLabel ?? nativeAriaLabel}
 			title={title}
 			onClick={onClick}
 			className={cn("vf-btn", BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)}
+			{...rest}
 		>
 			{loading ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : icon}
 			{children}
 		</button>
 	);
-}
+});
 
 export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
 	return (

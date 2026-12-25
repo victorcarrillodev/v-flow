@@ -68,19 +68,16 @@ export function StatCard({
 		<button
 			type="button"
 			onClick={onClick}
-			className="vf-stat-card cursor-pointer p-3.5 text-left"
+			data-highlighted={highlight ? "true" : undefined}
+			className="vf-stat-card cursor-pointer px-3.5 pt-4 pb-3.5 text-left"
 			style={{
 				borderColor: highlight ? toneVars.border : undefined,
-				boxShadow: highlight ? `0 0 0 1px ${toneVars.border}, var(--vf-shadow-sm)` : undefined,
+				borderTopColor: highlight ? toneVars.solid : undefined,
+				boxShadow: highlight
+					? `inset 0 6px 0 0 ${toneVars.solid}, 0 0 0 1px ${toneVars.border}, var(--vf-shadow-sm)`
+					: undefined,
 			}}
 		>
-			{highlight && (
-				<span
-					aria-hidden="true"
-					className="absolute inset-x-0 top-0 h-[2px]"
-					style={{ background: toneVars.solid }}
-				/>
-			)}
 			<div className="flex items-start justify-between gap-2">
 				<span className="vf-type-label">{label}</span>
 				{icon && (

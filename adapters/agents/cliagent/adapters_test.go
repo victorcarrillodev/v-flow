@@ -42,6 +42,11 @@ sleep 30
 		{"opencode", func(b string) domain.AgentAdapter { return cliagent.NewOpenCode(b) }},
 		{"codex", func(b string) domain.AgentAdapter { return cliagent.NewCodex(b) }},
 		{"gemini", func(b string) domain.AgentAdapter { return cliagent.NewGemini(b) }},
+		{"antigravity", func(b string) domain.AgentAdapter { return cliagent.NewAntigravity(b) }},
+		{"aider", func(b string) domain.AgentAdapter { return cliagent.NewAider(b) }},
+		{"cursor", func(b string) domain.AgentAdapter { return cliagent.NewCursor(b) }},
+		{"copilot", func(b string) domain.AgentAdapter { return cliagent.NewCopilot(b) }},
+		{"qwen", func(b string) domain.AgentAdapter { return cliagent.NewQwen(b) }},
 		{"generic-cli", func(b string) domain.AgentAdapter {
 			return cliagent.NewGeneric("generic-cli", b, []string{"--prompt", "{{prompt}}"}, false)
 		}},

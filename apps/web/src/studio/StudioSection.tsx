@@ -5,6 +5,19 @@ import type { SectionReview } from "./tokenPresets.js";
 
 export type CatalogTier = "tokens" | "atoms" | "molecules" | "organisms" | "composites";
 
+export function SubLabel({ name, description }: { name: string; description?: string }) {
+	return (
+		<div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+			<span className="vf-type-subtitle">{name}</span>
+			{description && (
+				<span className="text-xs" style={{ color: "var(--vf-text-muted)" }}>
+					{description}
+				</span>
+			)}
+		</div>
+	);
+}
+
 const TIER_META: Record<CatalogTier, { label: string; tone: SemanticTone }> = {
 	tokens: { label: "TIER 0 · TOKENS", tone: "verifying" },
 	atoms: { label: "TIER 1 · ÁTOMOS", tone: "accent" },

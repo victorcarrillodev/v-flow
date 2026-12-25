@@ -284,6 +284,22 @@ func (d *DB) ListEventsAfterSeq(ctx context.Context, afterSeq int64, limit int) 
 	return out, nil
 }
 
+// ListRecentEvents returns the most recent limit events ordered oldest-to-newest.
+func (d *DB) ListRecentEvents(ctx context.Context, limit int) ([]domain.Event, error) {
+	if limit <= 0 {
+		limit = 250
+	}
+	rows, err := d.Queries.ListRecentEvents(ctx, int64(limit))
+	if err != nil {
+		return nil, fmt.Errorf("list recent events: %w", err)
+	}
+	out := make([]domain.Event, len(rows))
+	for i, r := range rows {
+		out[i] = eventFromRow(r)
+	}
+	return out, nil
+}
+
 func eventFromRow(r sqlcgen.Event) domain.Event {
 	return domain.Event{
 		Seq:           r.Seq,
@@ -352,9 +368,9 @@ func (d *DB) ListAuditLogsFiltered(ctx context.Context, projectID, runID, actor,
 		Column1:   projectID,
 		ProjectID: projectID,
 		Column3:   actor,
-		Actor:     actor,
+		Column4:   sql.NullString{String: actor, Valid: actor != ""},
 		Column5:   action,
-		Action:    action,
+		Column6:   sql.NullString{String: action, Valid: action != ""},
 		Column7:   runID,
 		Column8:   sql.NullString{String: runID, Valid: runID != ""},
 		Column9:   sql.NullString{String: runID, Valid: runID != ""},

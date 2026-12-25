@@ -268,7 +268,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getWorkflow"];
-        put?: never;
+        put: operations["updateWorkflow"];
         post?: never;
         delete?: never;
         options?: never;
@@ -420,6 +420,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -526,6 +542,22 @@ export interface paths {
         get: operations["listPolicies"];
         put: operations["upsertPolicy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}/request-integration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestRunIntegration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -790,6 +822,11 @@ export interface components {
             description?: string;
             definition_yaml: string;
         };
+        UpdateWorkflowRequest: {
+            name: string;
+            description?: string;
+            definition_yaml: string;
+        };
         WorkflowValidationResponse: {
             valid: boolean;
             order?: string[];
@@ -846,6 +883,10 @@ export interface components {
             agent_id?: string;
             goal?: string;
         };
+        RunTaskRequest: {
+            agent_id?: string;
+            allow_dirty_from_head?: boolean;
+        };
         Run: {
             id: string;
             project_id: string;
@@ -878,6 +919,13 @@ export interface components {
             files: components["schemas"]["DiffFileStat"][];
             patch: string;
             artifact_sha?: string;
+        };
+        RequestIntegrationRequest: {
+            /** @enum {string} */
+            mode: "merge" | "cherry_pick" | "patch" | "pr_branch";
+            target_branch?: string;
+            commit_msg?: string;
+            actor?: string;
         };
         IntegrateRunRequest: {
             approval_id: string;
@@ -1448,6 +1496,34 @@ export interface operations {
             404: components["responses"]["ErrorResponse"];
         };
     };
+    updateWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IDParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Workflow updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
+        };
+    };
     validateWorkflow: {
         parameters: {
             query?: never;
@@ -1689,6 +1765,34 @@ export interface operations {
             404: components["responses"]["ErrorResponse"];
         };
     };
+    runTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IDParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description Task run started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
+        };
+    };
     listRuns: {
         parameters: {
             query?: {
@@ -1869,6 +1973,34 @@ export interface operations {
                     "application/json": components["schemas"]["Policy"];
                 };
             };
+        };
+    };
+    requestRunIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IDParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestIntegrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Integration approval gate created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
         };
     };
     integrateRun: {

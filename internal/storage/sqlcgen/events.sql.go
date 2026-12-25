@@ -106,3 +106,47 @@ func (q *Queries) ListEventsAfterSeq(ctx context.Context, arg ListEventsAfterSeq
 	}
 	return items, nil
 }
+
+const listRecentEvents = `-- name: ListRecentEvents :many
+SELECT seq, id, timestamp, project_id, execution_id, task_id, run_id, actor, type, payload_json, correlation_id FROM (
+    SELECT seq, id, timestamp, project_id, execution_id, task_id, run_id, actor, type, payload_json, correlation_id FROM events
+    ORDER BY seq DESC
+    LIMIT ?
+)
+ORDER BY seq ASC
+`
+
+func (q *Queries) ListRecentEvents(ctx context.Context, limit int64) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentEvents, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Timestamp,
+			&i.ProjectID,
+			&i.ExecutionID,
+			&i.TaskID,
+			&i.RunID,
+			&i.Actor,
+			&i.Type,
+			&i.PayloadJson,
+			&i.CorrelationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

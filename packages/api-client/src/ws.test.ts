@@ -67,6 +67,11 @@ describe("EventStreamClient", () => {
 		const ws2 = FakeWebSocket.instances[1];
 		expect(ws2?.url).toContain("after_seq=3");
 		expect(states).toContain("open");
+
+		// reconnectNow() opens a fresh socket immediately without waiting for backoff.
+		client.reconnectNow();
+		const ws3 = FakeWebSocket.instances[2];
+		expect(ws3?.url).toContain("after_seq=3");
 		client.stop();
 	});
 });

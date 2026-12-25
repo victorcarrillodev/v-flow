@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 
+	"github.com/victorcarrillodev/v-flow/adapters/agents/clibase"
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/policy"
 )
@@ -128,6 +130,7 @@ func (c *Client) callStdio(ctx context.Context, cfg ServerConfig, method string,
 	}
 
 	cmd := exec.CommandContext(callCtx, cfg.Binary, cfg.Args...) //nolint:gosec // Configured MCP stdio server binary.
+	cmd.Env = clibase.FilterEnv(os.Environ(), nil, nil)
 	cmd.Stdin = bytes.NewReader(append(reqBytes, '\n'))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

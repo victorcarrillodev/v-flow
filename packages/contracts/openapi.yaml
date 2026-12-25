@@ -355,6 +355,27 @@ paths:
                 $ref: "#/components/schemas/Workflow"
         "404":
           $ref: "#/components/responses/ErrorResponse"
+    put:
+      operationId: updateWorkflow
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkflowRequest"
+      responses:
+        "200":
+          description: Workflow updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
 
   /api/v1/workflows/{id}/validate:
     post:
@@ -534,6 +555,29 @@ paths:
         "404":
           $ref: "#/components/responses/ErrorResponse"
 
+  /api/v1/tasks/{id}/run:
+    post:
+      operationId: runTask
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunTaskRequest"
+      responses:
+        "202":
+          description: Task run started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
   /api/v1/runs:
     get:
       operationId: listRuns
@@ -658,6 +702,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Policy"
+
+  /api/v1/runs/{id}/request-integration:
+    post:
+      operationId: requestRunIntegration
+      parameters:
+        - $ref: "#/components/parameters/IDParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestIntegrationRequest"
+      responses:
+        "201":
+          description: Integration approval gate created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
 
   /api/v1/runs/{id}/integrate:
     post:
@@ -1071,6 +1138,14 @@ components:
         description: { type: string }
         definition_yaml: { type: string }
 
+    UpdateWorkflowRequest:
+      type: object
+      required: [name, definition_yaml]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        definition_yaml: { type: string }
+
     WorkflowValidationResponse:
       type: object
       required: [valid]
@@ -1141,6 +1216,12 @@ components:
         agent_id: { type: string }
         goal: { type: string }
 
+    RunTaskRequest:
+      type: object
+      properties:
+        agent_id: { type: string }
+        allow_dirty_from_head: { type: boolean }
+
     Run:
       type: object
       required: [id, project_id, execution_id, task_id, agent_id, attempt, status, created_at, updated_at]
@@ -1183,6 +1264,17 @@ components:
             $ref: "#/components/schemas/DiffFileStat"
         patch: { type: string }
         artifact_sha: { type: string }
+
+    RequestIntegrationRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [merge, cherry_pick, patch, pr_branch]
+        target_branch: { type: string }
+        commit_msg: { type: string }
+        actor: { type: string }
 
     IntegrateRunRequest:
       type: object

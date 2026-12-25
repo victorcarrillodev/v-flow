@@ -128,13 +128,65 @@ func (r *AgentRegistry) DetectAll(ctx context.Context) ([]domain.Agent, error) {
 	return out, nil
 }
 
-// HealthCheck runs a non-destructive health check for a registered adapter.
+// HealthCheck runs a non-destructive health check for a registered adapter and persists the result.
 func (r *AgentRegistry) HealthCheck(ctx context.Context, id string) (domain.HealthResult, error) {
 	ad, err := r.Get(id)
 	if err != nil {
 		return domain.HealthResult{}, err
 	}
-	return ad.HealthCheck(ctx)
+	var existing domain.Agent
+	foundExisting := false
+	if r.store != nil {
+		if agents, listErr := r.store.ListAgents(ctx); listErr == nil {
+			for _, a := range agents {
+				if a.ID == id {
+					existing = a
+					foundExisting = true
+					break
+				}
+			}
+		}
+	}
+	res, err := ad.HealthCheck(ctx)
+	if err != nil {
+		return domain.HealthResult{}, err
+	}
+	if r.store != nil {
+		desc := ad.Describe()
+		binaryPath := existing.BinaryPath
+		version := existing.Version
+		if version == "" {
+			version = desc.Version
+		}
+		available := res.Healthy
+		if !foundExisting || existing.Version == "" || (!existing.Available && res.Healthy) {
+			if det, detErr := ad.Detect(ctx); detErr == nil {
+				available = det.Available
+				if det.BinaryPath != "" {
+					binaryPath = det.BinaryPath
+				}
+				if det.Version != "" {
+					version = det.Version
+				}
+			}
+		}
+		now := time.Now().UTC()
+		_, _ = r.store.UpsertAgent(ctx, domain.Agent{
+			ID:              desc.ID,
+			Name:            desc.Name,
+			AdapterType:     desc.AdapterType,
+			BinaryPath:      binaryPath,
+			Version:         version,
+			Available:       available,
+			Healthy:         res.Healthy,
+			HealthDetail:    res.Detail,
+			NetworkRequired: desc.NetworkRequired,
+			Capabilities:    desc.Capabilities,
+			Config:          existing.Config,
+			LastCheckedAt:   &now,
+		})
+	}
+	return res, nil
 }
 
 // GetStoredConfig returns the persisted config map for id from SQLite.

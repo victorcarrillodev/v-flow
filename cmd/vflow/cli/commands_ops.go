@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/victorcarrillodev/v-flow/internal/config"
 	"github.com/victorcarrillodev/v-flow/internal/tui"
 )
 
@@ -175,13 +176,26 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 				return err
 			}
 			proxy := httputil.NewSingleHostReverseProxy(target)
-			dir := filepath.Clean(staticDir)
+			dir, err := resolveWebDistDir(staticDir, cmd.Flags().Changed("dir"))
+			if err != nil {
+				return err
+			}
 			fs := http.FileServer(http.Dir(dir))
+			tokenPath := ""
+			if paths, pErr := config.ResolvePaths(); pErr == nil {
+				tokenPath = paths.AuthTokenPath()
+			}
 
 			mux := http.NewServeMux()
 			mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") == "" && c.Token != "" {
-					r.Header.Set("Authorization", "Bearer "+c.Token)
+				tok := c.Token
+				if tok == "" && tokenPath != "" {
+					if raw, rErr := os.ReadFile(filepath.Clean(tokenPath)); rErr == nil { //nolint:gosec // Trusted XDG token path.
+						tok = strings.TrimSpace(string(raw))
+					}
+				}
+				if r.Header.Get("Authorization") == "" && tok != "" {
+					r.Header.Set("Authorization", "Bearer "+tok)
 				}
 				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.Header.Get("X-VFlow-CSRF") == "" {
 					r.Header.Set("X-VFlow-CSRF", "1")
@@ -212,4 +226,30 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:47891", "Loopback address for web UI")
 	cmd.Flags().StringVar(&staticDir, "dir", "apps/web/dist", "Path to compiled web bundle")
 	return cmd
+}
+
+func resolveWebDistDir(requested string, explicit bool) (string, error) {
+	hasIndex := func(d string) bool {
+		info, err := os.Stat(filepath.Join(d, "index.html"))
+		return err == nil && !info.IsDir()
+	}
+	clean := filepath.Clean(requested)
+	if hasIndex(clean) {
+		return clean, nil
+	}
+	if !explicit {
+		if exe, err := os.Executable(); err == nil {
+			exeDir := filepath.Dir(exe)
+			for _, candidate := range []string{
+				filepath.Join(exeDir, "apps", "web", "dist"),
+				filepath.Join(exeDir, "..", "apps", "web", "dist"),
+			} {
+				c := filepath.Clean(candidate)
+				if hasIndex(c) {
+					return c, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("web bundle not found in %q (missing index.html); run 'bun run web:build' first", clean)
 }

@@ -126,6 +126,33 @@ func newRunCommand(opts *GlobalOpts) *cobra.Command {
 		},
 	}
 
+	var reqMode, reqTargetBranch, reqCommitMsg string
+	reqIntegration := &cobra.Command{
+		Use:   "request-integration [run-id]",
+		Short: "Create a pending integration approval gate for a run",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := opts.client()
+			if err != nil {
+				return err
+			}
+			body := map[string]string{
+				"mode":          reqMode,
+				"target_branch": reqTargetBranch,
+				"commit_msg":    reqCommitMsg,
+				"actor":         "cli:local",
+			}
+			var out map[string]any
+			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/runs/"+url.PathEscape(args[0])+"/request-integration", body, &out); err != nil {
+				return err
+			}
+			return printResult(cmd, opts.JSON, out, "")
+		},
+	}
+	reqIntegration.Flags().StringVar(&reqMode, "mode", "merge", "Integration mode: merge|cherry_pick|patch|pr_branch")
+	reqIntegration.Flags().StringVar(&reqTargetBranch, "target-branch", "", "Target branch override")
+	reqIntegration.Flags().StringVar(&reqCommitMsg, "message", "", "Optional commit message")
+
 	var approvalID, mode, targetBranch, commitMsg string
 	integrate := &cobra.Command{
 		Use:   "integrate [run-id]",
@@ -157,6 +184,6 @@ func newRunCommand(opts *GlobalOpts) *cobra.Command {
 	integrate.Flags().StringVar(&targetBranch, "target-branch", "", "Target branch override")
 	integrate.Flags().StringVar(&commitMsg, "message", "", "Optional commit message")
 
-	cmd.AddCommand(list, get, cancel, diff, report, verify, integrate)
+	cmd.AddCommand(list, get, cancel, diff, report, verify, reqIntegration, integrate)
 	return cmd
 }

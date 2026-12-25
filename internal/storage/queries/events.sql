@@ -10,3 +10,11 @@ SELECT * FROM events
 WHERE seq > ?
 ORDER BY seq ASC
 LIMIT ?;
+
+-- name: ListRecentEvents :many
+SELECT * FROM (
+    SELECT * FROM events
+    ORDER BY seq DESC
+    LIMIT ?
+)
+ORDER BY seq ASC;

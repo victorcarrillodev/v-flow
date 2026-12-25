@@ -32,7 +32,7 @@ type Server struct {
 type ServerHooks struct {
 	DetectAgents       func(ctx context.Context) ([]domain.Agent, error)
 	HealthAgent        func(ctx context.Context, id string) (domain.HealthResult, error)
-	UpdateAgentConfig  func(ctx context.Context, id, binaryPath string, envRefs map[string]string) (domain.Agent, error)
+	UpdateAgentConfig  func(ctx context.Context, id string, binaryPath string, binaryPathSet bool, envRefs map[string]string) (domain.Agent, error)
 	CreateGenericAgent func(ctx context.Context, id, name, binaryPath string, argTemplate []string, networkRequired bool, envRefs map[string]string) (domain.Agent, error)
 	InspectProject     func(ctx context.Context, repoPath string) (domain.RepoInspection, []string, error)
 	GetProjectStatus   func(ctx context.Context, projectID string) (gen.ProjectStatus, error)
@@ -43,7 +43,9 @@ type ServerHooks struct {
 	ResumeExecution    func(ctx context.Context, executionID string) (domain.Execution, error)
 	ValidateWF         func(ctx context.Context, yamlContent string) ([]string, error)
 	GetRunDiff         func(ctx context.Context, runID string) (domain.DiffReport, error)
+	RequestIntegration func(ctx context.Context, runID string, mode domain.IntegrationMode, targetBranch, commitMsg, actor string) (domain.Approval, error)
 	IntegrateRun       func(ctx context.Context, runID, approvalID string, mode domain.IntegrationMode, targetBranch, commitMsg string) (domain.IntegrationResult, error)
+	RunTask            func(ctx context.Context, taskID, agentID string, allowDirty bool) (domain.Run, error)
 	CancelRun          func(ctx context.Context, runID string) error
 	CancelExec         func(ctx context.Context, execID string) error
 	PlanTask           func(ctx context.Context, taskID, agentID, goal string) (domain.Approval, error)

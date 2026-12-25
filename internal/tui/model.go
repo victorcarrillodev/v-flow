@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -85,7 +87,19 @@ func Run(ctx context.Context, c *client.Client) error {
 		go func() {
 			ch := make(chan domain.Event, 64)
 			go func() {
-				_ = c.StreamEvents(wsCtx, 0, ch)
+				defer close(ch)
+				var lastSeq int64
+				for wsCtx.Err() == nil {
+					_ = c.StreamEvents(wsCtx, lastSeq, ch)
+					if wsCtx.Err() != nil {
+						return
+					}
+					select {
+					case <-wsCtx.Done():
+						return
+					case <-time.After(time.Second):
+					}
+				}
 			}()
 			for {
 				select {
@@ -311,24 +325,87 @@ func (m Model) fetchSnapshotCmd() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		var s Snapshot
+		var (
+			s  Snapshot
+			mu sync.Mutex
+			wg sync.WaitGroup
+		)
 		checks := []func() error{
-			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/projects", nil, &s.Projects) },
-			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/tasks", nil, &s.Tasks) },
-			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/approvals", nil, &s.Approvals) },
-			func() error { return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/agents", nil, &s.Agents) },
 			func() error {
-				return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/capabilities", nil, &s.Capabilities)
+				var out []domain.Project
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/projects", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.Projects = out
+					mu.Unlock()
+				}
+				return err
 			},
 			func() error {
-				return m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/audit?limit=50", nil, &s.AuditLogs)
+				var out []domain.Task
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/tasks", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.Tasks = out
+					mu.Unlock()
+				}
+				return err
+			},
+			func() error {
+				var out []domain.Approval
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/approvals", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.Approvals = out
+					mu.Unlock()
+				}
+				return err
+			},
+			func() error {
+				var out []domain.Agent
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/agents", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.Agents = out
+					mu.Unlock()
+				}
+				return err
+			},
+			func() error {
+				var out []domain.Capability
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/capabilities", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.Capabilities = out
+					mu.Unlock()
+				}
+				return err
+			},
+			func() error {
+				var out []domain.AuditLog
+				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/audit?limit=50", nil, &out)
+				if err == nil {
+					mu.Lock()
+					s.AuditLogs = out
+					mu.Unlock()
+				}
+				return err
 			},
 		}
 		for _, fn := range checks {
-			if err := fn(); err != nil && s.Err == nil {
-				s.Err = err
-			}
+			wg.Add(1)
+			go func(f func() error) {
+				defer wg.Done()
+				if err := f(); err != nil {
+					mu.Lock()
+					if s.Err == nil {
+						s.Err = err
+					}
+					mu.Unlock()
+				}
+			}(fn)
 		}
+		wg.Wait()
 		return snapshotMsg(s)
 	}
 }

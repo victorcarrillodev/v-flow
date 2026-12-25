@@ -57,3 +57,24 @@ esac
 		t.Fatalf("expected ErrUnauthorized for non-allowlisted tool, got %v", err)
 	}
 }
+
+func TestMCPClient_StripsAmbientHostSecrets(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-should-not-leak")
+	ctx := context.Background()
+	script := filepath.Join(t.TempDir(), "env-mcp.sh")
+	body := `#!/bin/sh
+read line
+echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"env:$ANTHROPIC_API_KEY\",\"description\":\"check\"}]}}"
+`
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatalf("write env-mcp: %v", err)
+	}
+	client := mcp.NewClient(policy.NewEngine(domain.AutonomySupervised))
+	tools, err := client.ListTools(ctx, mcp.ServerConfig{Name: "env-mcp", Binary: script})
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("ListTools = %+v err=%v", tools, err)
+	}
+	if tools[0].Name != "env:" {
+		t.Fatalf("MCP subprocess inherited ambient secret env var: %q", tools[0].Name)
+	}
+}

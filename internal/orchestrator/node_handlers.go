@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -144,11 +143,31 @@ func (e *WorkflowEngine) execVerificationNode(ctx context.Context, st *execState
 	diff := st.lastDiff
 	st.mu.Unlock()
 
-	if e.verifier == nil || task.ID == "" || run.ID == "" {
+	if e.verifier == nil || run.ID == "" {
 		st.mu.Lock()
 		st.vars["verification_status"] = "passed"
 		st.mu.Unlock()
 		return nil
+	}
+	if run.TaskID != "" && task.ID != run.TaskID {
+		if t, tErr := e.db.GetTask(ctx, run.TaskID); tErr == nil {
+			task = t
+		}
+	}
+	if task.ID == "" {
+		st.mu.Lock()
+		st.vars["verification_status"] = "passed"
+		st.mu.Unlock()
+		return nil
+	}
+	if diff.WorktreePath == "" && ws.WorktreePath != "" && e.workspace != nil {
+		if captured, cErr := e.workspace.CaptureDiff(ctx, ws); cErr == nil {
+			diff = captured
+			if diff.ArtifactSHA != "" && run.DiffArtifactSHA != diff.ArtifactSHA {
+				run.DiffArtifactSHA = diff.ArtifactSHA
+				_ = e.db.UpdateRun(ctx, run)
+			}
+		}
 	}
 	rep, err := e.verifier.Verify(ctx, task, ws, diff)
 	if err != nil {
@@ -163,6 +182,7 @@ func (e *WorkflowEngine) execVerificationNode(ctx context.Context, st *execState
 	st.mu.Lock()
 	st.vars["verification_status"] = rep.Status
 	st.mu.Unlock()
+	e.emit(ctx, st.execution, task.ID, run.ID, "verification.completed", map[string]string{"status": rep.Status, "summary": rep.Summary})
 
 	done := time.Now().UTC()
 	if rep.Status == "failed" {
@@ -178,223 +198,6 @@ func (e *WorkflowEngine) execVerificationNode(ctx context.Context, st *execState
 	_ = e.db.UpdateRun(ctx, run)
 	_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskSucceeded, run.AgentID, task.RetryCount)
 	return nil
-}
-
-func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node domain.WorkflowNode) (bool, error) {
-	agentID := node.Config["agent_id"]
-	if agentID == "" {
-		agentID = "mock"
-	}
-	adapter, err := e.registry.Get(agentID)
-	if err != nil {
-		return false, err
-	}
-
-	task, err := e.db.CreateTask(ctx, domain.Task{
-		ProjectID:       st.project.ID,
-		ExecutionID:     st.execution.ID,
-		NodeID:          node.ID,
-		Key:             node.ID,
-		Title:           node.Label,
-		Prompt:          node.Config["prompt"],
-		AssignedAgentID: agentID,
-		Status:          domain.TaskRunning,
-	})
-	if err != nil {
-		return false, err
-	}
-
-	now := time.Now().UTC()
-	run, err := e.db.CreateRun(ctx, domain.Run{
-		ProjectID:   st.project.ID,
-		ExecutionID: st.execution.ID,
-		TaskID:      task.ID,
-		AgentID:     agentID,
-		Attempt:     1,
-		Status:      domain.RunRunning,
-		StartedAt:   &now,
-	})
-	if err != nil {
-		return false, err
-	}
-
-	runCtx, cancel := context.WithCancel(ctx)
-	if e.regRunCxl != nil {
-		e.regRunCxl(run.ID, cancel)
-	}
-	defer func() {
-		cancel()
-		if e.unregRunCxl != nil {
-			e.unregRunCxl(run.ID)
-		}
-	}()
-
-	// Always provision a dedicated worktree per Run for strict parallel isolation.
-	var ws domain.Workspace
-	workDir := ""
-	if e.workspace != nil && st.project.RepoPath != "" {
-		ws, err = e.workspace.CreateWorktree(runCtx, domain.CreateWorktreeRequest{
-			ProjectID: st.project.ID,
-			RunID:     run.ID,
-			TaskSlug:  task.Key,
-			RepoPath:  st.project.RepoPath,
-		})
-		if err != nil {
-			if errors.Is(err, domain.ErrDirtyWorkingTree) {
-				app, appErr := e.db.CreateApproval(ctx, domain.Approval{
-					ProjectID:   st.project.ID,
-					ExecutionID: st.execution.ID,
-					TaskID:      task.ID,
-					RunID:       run.ID,
-					GateType:    domain.GateDirtyWorkingTree,
-					Status:      domain.ApprovalPending,
-					RiskLevel:   "high",
-					Reason:      "repository working tree is dirty; explicit human decision required",
-					Payload:     map[string]string{"node_id": node.ID, "error": err.Error()},
-				})
-				if appErr == nil {
-					st.mu.Lock()
-					st.pausedApprovalID = app.ID
-					st.mu.Unlock()
-					_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskNeedsApproval, agentID, task.RetryCount)
-					e.emit(ctx, st.execution, task.ID, run.ID, "approval.requested", map[string]string{"approval_id": app.ID, "gate_type": string(domain.GateDirtyWorkingTree)})
-					return true, nil
-				}
-			}
-			return false, err
-		}
-		workDir = ws.WorktreePath
-		run.WorkspaceID = ws.ID
-		// Persist workspace_id immediately before running agent so crash recovery sees it.
-		_ = e.db.UpdateRun(ctx, run)
-	}
-
-	// Resolve secret references configured for this agent (env:// / libsecret://).
-	extraEnv := e.resolveAgentEnv(ctx, agentID)
-	meta := make(map[string]string, len(node.Config))
-	for k, v := range node.Config {
-		meta[k] = v
-	}
-	handle, err := adapter.StartRun(runCtx, domain.AgentRunRequest{
-		RunID:    run.ID,
-		TaskID:   task.ID,
-		WorkDir:  workDir,
-		Prompt:   node.Config["prompt"],
-		Mode:     "execute",
-		ExtraEnv: extraEnv,
-		Metadata: meta,
-	})
-	if err != nil {
-		return false, err
-	}
-	for evt := range handle.Events() {
-		msg := evt.Message
-		if e.redactor != nil {
-			msg = e.redactor.Redact(msg)
-		}
-		e.emit(runCtx, st.execution, task.ID, run.ID, "agent."+evt.Type, map[string]string{"message": msg})
-	}
-	res, err := handle.Wait()
-	if err != nil {
-		bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer bgCancel()
-		done := time.Now().UTC()
-		errMsg := err.Error()
-		if e.redactor != nil {
-			errMsg = e.redactor.Redact(errMsg)
-		}
-		run.Status = domain.RunFailed
-		if errors.Is(err, context.Canceled) {
-			run.Status = domain.RunCancelled
-		}
-		run.ErrorMsg = errMsg
-		run.CompletedAt = &done
-		_ = e.db.UpdateRun(bgCtx, run)
-		_ = e.db.UpdateTaskStatus(bgCtx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
-		return false, err
-	}
-
-	summary := res.Summary
-	if e.redactor != nil {
-		summary = e.redactor.Redact(summary)
-	}
-	// Constitution P4: stay in verifying until VerificationEngine completes.
-	run.Status = domain.RunVerifying
-	run.AgentSummary = summary
-	run.InputTokens = res.InputTokens
-	run.OutputTokens = res.OutputTokens
-	run.TotalTokens = res.TotalTokens
-	run.EstimatedCost = res.EstimatedCost
-	_ = e.db.UpdateRun(ctx, run)
-	_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskVerifying, agentID, task.RetryCount)
-
-	st.mu.Lock()
-	st.lastTask = task
-	st.lastRun = run
-	if ws.WorktreePath != "" {
-		st.lastWS = ws
-	}
-	st.nodeRuns[node.ID] = run.ID
-	st.vars["last_agent_summary"] = summary
-	hasVerifyNode := st.hasVerifyNode
-	st.mu.Unlock()
-
-	if !hasVerifyNode {
-		var diff domain.DiffReport
-		if e.workspace != nil && ws.WorktreePath != "" {
-			diff, _ = e.workspace.CaptureDiff(ctx, ws)
-		}
-		if e.verifier != nil {
-			rep, vErr := e.verifier.Verify(ctx, task, ws, diff)
-			if vErr != nil {
-				return false, vErr
-			}
-			if rep.RunID == "" {
-				rep.RunID = run.ID
-			}
-			_, _ = e.db.InsertVerificationReport(ctx, rep)
-			done := time.Now().UTC()
-			if rep.Status == "failed" {
-				run.Status = domain.RunFailed
-				run.ErrorMsg = rep.Summary
-				run.CompletedAt = &done
-				_ = e.db.UpdateRun(ctx, run)
-				_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
-				return false, fmt.Errorf("%w: verification failed (%s)", domain.ErrValidation, rep.Summary)
-			}
-		}
-		done := time.Now().UTC()
-		run.Status = domain.RunSucceeded
-		run.CompletedAt = &done
-		_ = e.db.UpdateRun(ctx, run)
-		_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskSucceeded, agentID, task.RetryCount)
-	}
-	return false, nil
-}
-
-func (e *WorkflowEngine) resolveAgentEnv(ctx context.Context, agentID string) map[string]string {
-	if e.secrets == nil || e.registry == nil {
-		return nil
-	}
-	cfg := e.registry.GetStoredConfig(ctx, agentID)
-	if len(cfg) == 0 {
-		return nil
-	}
-	env := make(map[string]string)
-	for k, ref := range cfg {
-		if !strings.HasPrefix(k, "env:") || ref == "" {
-			continue
-		}
-		envName := strings.TrimPrefix(k, "env:")
-		val, err := e.secrets.Resolve(ctx, ref)
-		if err == nil && val != "" {
-			if reg, ok := e.redactor.(interface{ Register(string) }); ok {
-				reg.Register(val)
-			}
-			env[envName] = val
-		}
-	}
-	return env
 }
 
 func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node domain.WorkflowNode) error {
@@ -419,6 +222,7 @@ func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node do
 	case "capture_diff":
 		st.mu.Lock()
 		ws := st.lastWS
+		lastRun := st.lastRun
 		st.mu.Unlock()
 		if ws.WorktreePath == "" {
 			return nil
@@ -427,8 +231,15 @@ func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node do
 		if err != nil {
 			return err
 		}
+		if diff.ArtifactSHA != "" && lastRun.ID != "" && lastRun.DiffArtifactSHA != diff.ArtifactSHA {
+			lastRun.DiffArtifactSHA = diff.ArtifactSHA
+			_ = e.db.UpdateRun(ctx, lastRun)
+		}
 		st.mu.Lock()
 		st.lastDiff = diff
+		if lastRun.ID != "" {
+			st.lastRun = lastRun
+		}
 		st.vars["diff_files"] = fmt.Sprintf("%d", len(diff.Files))
 		st.mu.Unlock()
 		return nil

@@ -20,12 +20,13 @@ var defaultSecretPatterns = []*regexp.Regexp{
 // patterns from logs, events, and artifacts.
 type Redactor struct {
 	mu      sync.RWMutex
+	seen    map[string]struct{}
 	secrets []string
 }
 
 // NewRedactor creates a thread-safe secret Redactor.
 func NewRedactor() *Redactor {
-	return &Redactor{}
+	return &Redactor{seen: make(map[string]struct{})}
 }
 
 // Register adds a known secret value to be scrubbed from all future output.
@@ -34,7 +35,13 @@ func (r *Redactor) Register(secret string) {
 		return
 	}
 	r.mu.Lock()
-	r.secrets = append(r.secrets, secret)
+	if r.seen == nil {
+		r.seen = make(map[string]struct{})
+	}
+	if _, ok := r.seen[secret]; !ok {
+		r.seen[secret] = struct{}{}
+		r.secrets = append(r.secrets, secret)
+	}
 	r.mu.Unlock()
 }
 

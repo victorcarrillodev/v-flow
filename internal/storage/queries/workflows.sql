@@ -10,3 +10,9 @@ SELECT * FROM workflows WHERE id = ? LIMIT 1;
 SELECT * FROM workflows
 WHERE (? = '' OR project_id = ?)
 ORDER BY updated_at DESC;
+
+-- name: UpdateWorkflow :one
+UPDATE workflows
+SET name = ?, description = ?, schema_version = ?, definition_yaml = ?, version = version + 1, updated_at = ?
+WHERE id = ?
+RETURNING *;

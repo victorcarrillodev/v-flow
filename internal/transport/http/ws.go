@@ -39,7 +39,19 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	defer sub.Close()
 
 	lastSeq := afterSeq
-	if afterSeq > 0 || r.URL.Query().Has("after_seq") {
+	if afterSeq == 0 && r.URL.Query().Has("after_seq") && s.db != nil {
+		if recent, err := s.db.ListRecentEvents(ctx, 250); err == nil {
+			for _, evt := range recent {
+				if evt.Seq <= lastSeq {
+					continue
+				}
+				if err := writeWSEvent(ctx, conn, evt); err != nil {
+					return
+				}
+				lastSeq = evt.Seq
+			}
+		}
+	} else if afterSeq > 0 {
 		const pageSize = 500
 		for {
 			replayed, err := s.bus.ReplayAfter(ctx, lastSeq, pageSize)

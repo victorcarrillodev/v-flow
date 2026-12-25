@@ -118,3 +118,43 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 	}
 	return items, nil
 }
+
+const updateWorkflow = `-- name: UpdateWorkflow :one
+UPDATE workflows
+SET name = ?, description = ?, schema_version = ?, definition_yaml = ?, version = version + 1, updated_at = ?
+WHERE id = ?
+RETURNING id, project_id, name, description, schema_version, definition_yaml, version, created_at, updated_at
+`
+
+type UpdateWorkflowParams struct {
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	SchemaVersion  string `json:"schema_version"`
+	DefinitionYaml string `json:"definition_yaml"`
+	UpdatedAt      string `json:"updated_at"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) (Workflow, error) {
+	row := q.db.QueryRowContext(ctx, updateWorkflow,
+		arg.Name,
+		arg.Description,
+		arg.SchemaVersion,
+		arg.DefinitionYaml,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i Workflow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Description,
+		&i.SchemaVersion,
+		&i.DefinitionYaml,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

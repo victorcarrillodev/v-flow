@@ -190,6 +190,33 @@ func (s *Server) GetWorkflow(ctx context.Context, req gen.GetWorkflowRequestObje
 	return gen.GetWorkflow200JSONResponse(toAPIWorkflow(wf)), nil
 }
 
+func (s *Server) UpdateWorkflow(ctx context.Context, req gen.UpdateWorkflowRequestObject) (gen.UpdateWorkflowResponseObject, error) {
+	if req.Body == nil || req.Body.Name == "" || req.Body.DefinitionYaml == "" {
+		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "name and definition_yaml are required")}, nil
+	}
+	var def domain.WorkflowDefinition
+	if err := yaml.Unmarshal([]byte(req.Body.DefinitionYaml), &def); err != nil {
+		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_yaml", err.Error())}, nil
+	}
+	if _, err := domain.ValidateWorkflow(def); err != nil {
+		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_workflow", err.Error())}, nil
+	}
+	updated, err := s.db.UpdateWorkflow(ctx, domain.Workflow{
+		ID:             req.Id,
+		Name:           req.Body.Name,
+		Description:    ptrVal(req.Body.Description),
+		SchemaVersion:  def.SchemaVersion,
+		DefinitionYAML: req.Body.DefinitionYaml,
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return gen.UpdateWorkflow404JSONResponse{Code: "not_found", Message: err.Error()}, nil
+		}
+		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("update_failed", err.Error())}, nil
+	}
+	return gen.UpdateWorkflow200JSONResponse(toAPIWorkflow(updated)), nil
+}
+
 func (s *Server) ValidateWorkflow(ctx context.Context, req gen.ValidateWorkflowRequestObject) (gen.ValidateWorkflowResponseObject, error) {
 	wf, err := s.db.GetWorkflow(ctx, req.Id)
 	if err != nil {

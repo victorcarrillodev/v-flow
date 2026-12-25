@@ -143,6 +143,27 @@ func (d *DB) ListWorkflows(ctx context.Context, projectID string) ([]domain.Work
 	return out, nil
 }
 
+func (d *DB) UpdateWorkflow(ctx context.Context, wf domain.Workflow) (domain.Workflow, error) {
+	if wf.SchemaVersion == "" {
+		wf.SchemaVersion = "1.0"
+	}
+	row, err := d.Queries.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{
+		Name:           wf.Name,
+		Description:    wf.Description,
+		SchemaVersion:  wf.SchemaVersion,
+		DefinitionYaml: wf.DefinitionYAML,
+		UpdatedAt:      formatTime(time.Now().UTC()),
+		ID:             wf.ID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Workflow{}, fmt.Errorf("%w: workflow %s", domain.ErrNotFound, wf.ID)
+		}
+		return domain.Workflow{}, fmt.Errorf("update workflow: %w", err)
+	}
+	return workflowFromRow(row), nil
+}
+
 func workflowFromRow(r sqlcgen.Workflow) domain.Workflow {
 	return domain.Workflow{
 		ID:             r.ID,

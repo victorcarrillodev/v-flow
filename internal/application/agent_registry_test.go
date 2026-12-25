@@ -85,3 +85,39 @@ func TestAgentRegistry_DetectAllPreservesConfigJSON(t *testing.T) {
 		t.Fatalf("DetectAll wiped config_json: %+v", persisted[0].Config)
 	}
 }
+
+func TestAgentRegistry_HealthCheckPersistsStatus(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reg-health.db"))
+	if err != nil {
+		t.Fatalf("storage.Open: %v", err)
+	}
+	defer db.Close()
+
+	_, err = db.UpsertAgent(ctx, domain.Agent{
+		ID:          "mock",
+		Name:        "Mock Agent",
+		AdapterType: "mock",
+		Available:   false,
+		Healthy:     false,
+		Config:      map[string]string{"env:KEY": "env://VAL"},
+	})
+	if err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	reg := application.NewAgentRegistry(db)
+	reg.Register(mock.New())
+	res, err := reg.HealthCheck(ctx, "mock")
+	if err != nil || !res.Healthy {
+		t.Fatalf("HealthCheck: %+v err=%v", res, err)
+	}
+
+	got, err := db.GetAgent(ctx, "mock")
+	if err != nil {
+		t.Fatalf("GetAgent: %v", err)
+	}
+	if !got.Healthy || !got.Available || got.Config["env:KEY"] != "env://VAL" {
+		t.Fatalf("HealthCheck did not persist healthy status or wiped config: %+v", got)
+	}
+}

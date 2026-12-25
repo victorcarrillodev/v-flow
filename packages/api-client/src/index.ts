@@ -19,14 +19,17 @@ export type CreateCapabilityBindingRequest =
 export type DiscoveryScanResponse = components["schemas"]["DiscoveryScanResponse"];
 export type Workflow = components["schemas"]["Workflow"];
 export type CreateWorkflowRequest = components["schemas"]["CreateWorkflowRequest"];
+export type UpdateWorkflowRequest = components["schemas"]["UpdateWorkflowRequest"];
 export type WorkflowValidationResponse = components["schemas"]["WorkflowValidationResponse"];
 export type Execution = components["schemas"]["Execution"];
 export type Task = components["schemas"]["Task"];
 export type CreateTaskRequest = components["schemas"]["CreateTaskRequest"];
 export type PlanTaskRequest = components["schemas"]["PlanTaskRequest"];
+export type RunTaskRequest = components["schemas"]["RunTaskRequest"];
 export type Run = components["schemas"]["Run"];
 export type DiffReport = components["schemas"]["DiffReport"];
 export type VerificationReport = components["schemas"]["VerificationReport"];
+export type RequestIntegrationRequest = components["schemas"]["RequestIntegrationRequest"];
 export type IntegrateRunRequest = components["schemas"]["IntegrateRunRequest"];
 export type IntegrationResult = components["schemas"]["IntegrationResult"];
 export type Approval = components["schemas"]["Approval"];
@@ -173,6 +176,9 @@ export class VFlowClient {
 	async createWorkflow(body: CreateWorkflowRequest): Promise<Workflow> {
 		return this.request<Workflow>("POST", "/api/v1/workflows", body);
 	}
+	async updateWorkflow(id: string, body: UpdateWorkflowRequest): Promise<Workflow> {
+		return this.request<Workflow>("PUT", `/api/v1/workflows/${encodeURIComponent(id)}`, body);
+	}
 	async validateWorkflow(id: string): Promise<WorkflowValidationResponse> {
 		return this.request<WorkflowValidationResponse>(
 			"POST",
@@ -207,6 +213,9 @@ export class VFlowClient {
 	async planTask(id: string, body: PlanTaskRequest): Promise<Approval> {
 		return this.request<Approval>("POST", `/api/v1/tasks/${encodeURIComponent(id)}/plan`, body);
 	}
+	async runTask(id: string, body?: RunTaskRequest): Promise<Run> {
+		return this.request<Run>("POST", `/api/v1/tasks/${encodeURIComponent(id)}/run`, body ?? {});
+	}
 	async listRuns(params?: { taskId?: string; executionId?: string }): Promise<Run[]> {
 		const query = new URLSearchParams();
 		if (params?.taskId) query.set("task_id", params.taskId);
@@ -227,6 +236,13 @@ export class VFlowClient {
 		return this.request<VerificationReport>(
 			"POST",
 			`/api/v1/runs/${encodeURIComponent(id)}/verify`,
+		);
+	}
+	async requestRunIntegration(id: string, body: RequestIntegrationRequest): Promise<Approval> {
+		return this.request<Approval>(
+			"POST",
+			`/api/v1/runs/${encodeURIComponent(id)}/request-integration`,
+			body,
 		);
 	}
 	async integrateRun(id: string, body: IntegrateRunRequest): Promise<IntegrationResult> {
@@ -271,7 +287,7 @@ export class VFlowClient {
 	buildEventsWebSocketUrl(afterSeq = 0): string {
 		const wsBase = this.baseUrl.replace(/^http/i, "ws");
 		const query = new URLSearchParams();
-		if (afterSeq > 0) query.set("after_seq", String(afterSeq));
+		if (afterSeq >= 0) query.set("after_seq", String(afterSeq));
 		if (this.token) query.set("token", this.token);
 		const qs = query.toString();
 		return `${wsBase}/api/v1/events/ws${qs ? `?${qs}` : ""}`;

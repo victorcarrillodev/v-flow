@@ -128,3 +128,13 @@ func TestCLI_JSONCommandsEndToEnd(t *testing.T) {
 		t.Fatalf("audit list unexpected: %+v err=%v", audits, err)
 	}
 }
+
+func TestWebCommand_MissingDistReturnsClearError(t *testing.T) {
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	cmd := cli.NewRootCommand(cli.BuildInfo{Version: "test"})
+	cmd.SetArgs([]string{"web", "--dir", missingDir})
+	err := cmd.Execute()
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("index.html")) {
+		t.Fatalf("expected clear missing index.html error, got %v", err)
+	}
+}

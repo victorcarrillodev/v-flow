@@ -147,6 +147,10 @@ func (e *WorkflowEngine) executeExisting(
 	}
 	nodeRuns := make(map[string]string)
 
+	var lastTask domain.Task
+	var lastRun domain.Run
+	var lastWS domain.Workspace
+
 	if resumeFrom != nil {
 		for k, v := range resumeFrom.Completed {
 			completed[k] = v
@@ -164,15 +168,42 @@ func (e *WorkflowEngine) executeExisting(
 			nodeRuns[k] = v
 		}
 		if resumeFrom.PausedNodeID != "" {
-			completed[resumeFrom.PausedNodeID] = true
-			for _, edge := range outEdges[resumeFrom.PausedNodeID] {
-				edgeActive[edgeKey(edge)] = true
+			if vars["pause_mode"] == "retry_node" {
+				vars["allow_dirty_"+resumeFrom.PausedNodeID] = "true"
+				delete(vars, "pause_mode")
+			} else {
+				completed[resumeFrom.PausedNodeID] = true
+				for _, edge := range outEdges[resumeFrom.PausedNodeID] {
+					edgeActive[edgeKey(edge)] = true
+				}
+				e.emit(ctx, ex, "", "", "node.completed", map[string]string{
+					"node_id":   resumeFrom.PausedNodeID,
+					"node_type": string(nodeMap[resumeFrom.PausedNodeID].Type),
+					"resumed":   "true",
+				})
 			}
-			e.emit(ctx, ex, "", "", "node.completed", map[string]string{
-				"node_id":   resumeFrom.PausedNodeID,
-				"node_type": string(nodeMap[resumeFrom.PausedNodeID].Type),
-				"resumed":   "true",
-			})
+		}
+		lastRunID := vars["last_run_id"]
+		if lastRunID == "" {
+			for _, rid := range nodeRuns {
+				if rid != "" {
+					lastRunID = rid
+					break
+				}
+			}
+		}
+		if lastRunID != "" && e.db != nil {
+			if r, rErr := e.db.GetRun(ctx, lastRunID); rErr == nil {
+				lastRun = r
+				if r.TaskID != "" {
+					if t, tErr := e.db.GetTask(ctx, r.TaskID); tErr == nil {
+						lastTask = t
+					}
+				}
+				if ws, wsErr := e.db.GetWorkspaceByRun(ctx, r.ID); wsErr == nil {
+					lastWS = ws
+				}
+			}
 		}
 		e.emit(ctx, ex, "", "", "execution.resumed", map[string]string{"workflow": def.Name})
 	} else {
@@ -183,6 +214,9 @@ func (e *WorkflowEngine) executeExisting(
 		project:       project,
 		execution:     ex,
 		vars:          vars,
+		lastTask:      lastTask,
+		lastRun:       lastRun,
+		lastWS:        lastWS,
 		nodeRuns:      nodeRuns,
 		hasVerifyNode: hasVerify,
 	}

@@ -81,3 +81,14 @@ func TestWorktreeProcessSandbox_ContainmentAndEnvFilter(t *testing.T) {
 		t.Fatalf("unexpected sandbox stdout: %q", res.Stdout)
 	}
 }
+
+func TestRedactor_DeduplicatesRegisteredSecrets(t *testing.T) {
+	r := security.NewRedactor()
+	for i := 0; i < 10; i++ {
+		r.Register("my-super-secret-value")
+	}
+	got := r.Redact("token=my-super-secret-value")
+	if got != "token=[REDACTED]" {
+		t.Fatalf("expected redacted token, got %q", got)
+	}
+}

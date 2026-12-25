@@ -39,6 +39,23 @@ export class EventStreamClient {
 		this.options.onStateChange?.("closed");
 	}
 
+	reconnectNow(): void {
+		this.closed = false;
+		this.retryCount = 0;
+		if (this.timer) {
+			clearTimeout(this.timer);
+			this.timer = null;
+		}
+		if (this.socket) {
+			const prev = this.socket;
+			this.socket = null;
+			prev.onclose = null;
+			prev.onerror = null;
+			prev.close();
+		}
+		this.connect();
+	}
+
 	getLastSeq(): number {
 		return this.lastSeq;
 	}

@@ -37,22 +37,46 @@ func (e DecideApprovalRequestDecision) Valid() bool {
 
 // Defines values for IntegrateRunRequestMode.
 const (
-	CherryPick IntegrateRunRequestMode = "cherry_pick"
-	Merge      IntegrateRunRequestMode = "merge"
-	Patch      IntegrateRunRequestMode = "patch"
-	PrBranch   IntegrateRunRequestMode = "pr_branch"
+	IntegrateRunRequestModeCherryPick IntegrateRunRequestMode = "cherry_pick"
+	IntegrateRunRequestModeMerge      IntegrateRunRequestMode = "merge"
+	IntegrateRunRequestModePatch      IntegrateRunRequestMode = "patch"
+	IntegrateRunRequestModePrBranch   IntegrateRunRequestMode = "pr_branch"
 )
 
 // Valid indicates whether the value is a known member of the IntegrateRunRequestMode enum.
 func (e IntegrateRunRequestMode) Valid() bool {
 	switch e {
-	case CherryPick:
+	case IntegrateRunRequestModeCherryPick:
 		return true
-	case Merge:
+	case IntegrateRunRequestModeMerge:
 		return true
-	case Patch:
+	case IntegrateRunRequestModePatch:
 		return true
-	case PrBranch:
+	case IntegrateRunRequestModePrBranch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RequestIntegrationRequestMode.
+const (
+	RequestIntegrationRequestModeCherryPick RequestIntegrationRequestMode = "cherry_pick"
+	RequestIntegrationRequestModeMerge      RequestIntegrationRequestMode = "merge"
+	RequestIntegrationRequestModePatch      RequestIntegrationRequestMode = "patch"
+	RequestIntegrationRequestModePrBranch   RequestIntegrationRequestMode = "pr_branch"
+)
+
+// Valid indicates whether the value is a known member of the RequestIntegrationRequestMode enum.
+func (e RequestIntegrationRequestMode) Valid() bool {
+	switch e {
+	case RequestIntegrationRequestModeCherryPick:
+		return true
+	case RequestIntegrationRequestModeMerge:
+		return true
+	case RequestIntegrationRequestModePatch:
+		return true
+	case RequestIntegrationRequestModePrBranch:
 		return true
 	default:
 		return false
@@ -368,6 +392,17 @@ type ProjectStatus struct {
 	ProjectId       string   `json:"project_id"`
 }
 
+// RequestIntegrationRequest defines model for RequestIntegrationRequest.
+type RequestIntegrationRequest struct {
+	Actor        *string                       `json:"actor,omitempty"`
+	CommitMsg    *string                       `json:"commit_msg,omitempty"`
+	Mode         RequestIntegrationRequestMode `json:"mode"`
+	TargetBranch *string                       `json:"target_branch,omitempty"`
+}
+
+// RequestIntegrationRequestMode defines model for RequestIntegrationRequest.Mode.
+type RequestIntegrationRequestMode string
+
 // Run defines model for Run.
 type Run struct {
 	AgentId          string    `json:"agent_id"`
@@ -385,6 +420,12 @@ type Run struct {
 	TotalTokens      *int      `json:"total_tokens,omitempty"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	WorkspaceId      *string   `json:"workspace_id,omitempty"`
+}
+
+// RunTaskRequest defines model for RunTaskRequest.
+type RunTaskRequest struct {
+	AgentId            *string `json:"agent_id,omitempty"`
+	AllowDirtyFromHead *bool   `json:"allow_dirty_from_head,omitempty"`
 }
 
 // RunWorkflowRequest defines model for RunWorkflowRequest.
@@ -437,6 +478,13 @@ type TrustCapabilityRequestTrustStatus string
 type UpdateAgentConfigRequest struct {
 	BinaryPath *string            `json:"binary_path,omitempty"`
 	EnvRefs    *map[string]string `json:"env_refs,omitempty"`
+}
+
+// UpdateWorkflowRequest defines model for UpdateWorkflowRequest.
+type UpdateWorkflowRequest struct {
+	DefinitionYaml string  `json:"definition_yaml"`
+	Description    *string `json:"description,omitempty"`
+	Name           string  `json:"name"`
 }
 
 // UpsertPolicyRequest defines model for UpsertPolicyRequest.
@@ -575,14 +623,23 @@ type SaveProjectConfigJSONRequestBody = SaveProjectConfigRequest
 // IntegrateRunJSONRequestBody defines body for IntegrateRun for application/json ContentType.
 type IntegrateRunJSONRequestBody = IntegrateRunRequest
 
+// RequestRunIntegrationJSONRequestBody defines body for RequestRunIntegration for application/json ContentType.
+type RequestRunIntegrationJSONRequestBody = RequestIntegrationRequest
+
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = CreateTaskRequest
 
 // PlanTaskJSONRequestBody defines body for PlanTask for application/json ContentType.
 type PlanTaskJSONRequestBody = PlanTaskRequest
 
+// RunTaskJSONRequestBody defines body for RunTask for application/json ContentType.
+type RunTaskJSONRequestBody = RunTaskRequest
+
 // CreateWorkflowJSONRequestBody defines body for CreateWorkflow for application/json ContentType.
 type CreateWorkflowJSONRequestBody = CreateWorkflowRequest
+
+// UpdateWorkflowJSONRequestBody defines body for UpdateWorkflow for application/json ContentType.
+type UpdateWorkflowJSONRequestBody = UpdateWorkflowRequest
 
 // RunWorkflowJSONRequestBody defines body for RunWorkflow for application/json ContentType.
 type RunWorkflowJSONRequestBody = RunWorkflowRequest
@@ -689,6 +746,9 @@ type ServerInterface interface {
 	// (GET /api/v1/runs/{id}/report)
 	GetRunReport(w http.ResponseWriter, r *http.Request, id IDParam)
 
+	// (POST /api/v1/runs/{id}/request-integration)
+	RequestRunIntegration(w http.ResponseWriter, r *http.Request, id IDParam)
+
 	// (POST /api/v1/runs/{id}/verify)
 	VerifyRun(w http.ResponseWriter, r *http.Request, id IDParam)
 
@@ -704,6 +764,9 @@ type ServerInterface interface {
 	// (POST /api/v1/tasks/{id}/plan)
 	PlanTask(w http.ResponseWriter, r *http.Request, id IDParam)
 
+	// (POST /api/v1/tasks/{id}/run)
+	RunTask(w http.ResponseWriter, r *http.Request, id IDParam)
+
 	// (GET /api/v1/workflows)
 	ListWorkflows(w http.ResponseWriter, r *http.Request, params ListWorkflowsParams)
 
@@ -712,6 +775,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/workflows/{id})
 	GetWorkflow(w http.ResponseWriter, r *http.Request, id IDParam)
+
+	// (PUT /api/v1/workflows/{id})
+	UpdateWorkflow(w http.ResponseWriter, r *http.Request, id IDParam)
 
 	// (POST /api/v1/workflows/{id}/run)
 	RunWorkflow(w http.ResponseWriter, r *http.Request, id IDParam)
@@ -1586,6 +1652,32 @@ func (siw *ServerInterfaceWrapper) GetRunReport(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// RequestRunIntegration operation middleware
+func (siw *ServerInterfaceWrapper) RequestRunIntegration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestRunIntegration(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyRun operation middleware
 func (siw *ServerInterfaceWrapper) VerifyRun(w http.ResponseWriter, r *http.Request) {
 
@@ -1724,6 +1816,32 @@ func (siw *ServerInterfaceWrapper) PlanTask(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// RunTask operation middleware
+func (siw *ServerInterfaceWrapper) RunTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkflows operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
 
@@ -1788,6 +1906,32 @@ func (siw *ServerInterfaceWrapper) GetWorkflow(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id IDParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWorkflow(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1990,6 +2134,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workflows/{id}", wrapper.GetWorkflow)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/workflows/{id}", wrapper.UpdateWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workflows/{id}/validate", wrapper.ValidateWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/workflows/{id}/run", wrapper.RunWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/executions", wrapper.ListExecutions)
@@ -2000,6 +2145,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tasks/{id}/plan", wrapper.PlanTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tasks/{id}/run", wrapper.RunTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs", wrapper.ListRuns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{id}", wrapper.GetRun)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/cancel", wrapper.CancelRun)
@@ -2008,6 +2154,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/verify", wrapper.VerifyRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/policies", wrapper.ListPolicies)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/policies", wrapper.UpsertPolicy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/request-integration", wrapper.RequestRunIntegration)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/integrate", wrapper.IntegrateRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/approvals", wrapper.ListApprovals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/approvals/{id}/decide", wrapper.DecideApproval)
@@ -3117,6 +3264,57 @@ func (response GetRunReport404JSONResponse) VisitGetRunReportResponse(w http.Res
 	return err
 }
 
+type RequestRunIntegrationRequestObject struct {
+	Id   IDParam `json:"id"`
+	Body *RequestRunIntegrationJSONRequestBody
+}
+
+type RequestRunIntegrationResponseObject interface {
+	VisitRequestRunIntegrationResponse(w http.ResponseWriter) error
+}
+
+type RequestRunIntegration201JSONResponse Approval
+
+func (response RequestRunIntegration201JSONResponse) VisitRequestRunIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestRunIntegration400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response RequestRunIntegration400JSONResponse) VisitRequestRunIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestRunIntegration404JSONResponse ErrorResponse
+
+func (response RequestRunIntegration404JSONResponse) VisitRequestRunIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type VerifyRunRequestObject struct {
 	Id IDParam `json:"id"`
 }
@@ -3284,6 +3482,57 @@ func (response PlanTask404JSONResponse) VisitPlanTaskResponse(w http.ResponseWri
 	return err
 }
 
+type RunTaskRequestObject struct {
+	Id   IDParam `json:"id"`
+	Body *RunTaskJSONRequestBody
+}
+
+type RunTaskResponseObject interface {
+	VisitRunTaskResponse(w http.ResponseWriter) error
+}
+
+type RunTask202JSONResponse Run
+
+func (response RunTask202JSONResponse) VisitRunTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunTask400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response RunTask400JSONResponse) VisitRunTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunTask404JSONResponse ErrorResponse
+
+func (response RunTask404JSONResponse) VisitRunTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkflowsRequestObject struct {
 	Params ListWorkflowsParams
 }
@@ -3370,6 +3619,57 @@ func (response GetWorkflow404JSONResponse) VisitGetWorkflowResponse(w http.Respo
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflowRequestObject struct {
+	Id   IDParam `json:"id"`
+	Body *UpdateWorkflowJSONRequestBody
+}
+
+type UpdateWorkflowResponseObject interface {
+	VisitUpdateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type UpdateWorkflow200JSONResponse Workflow
+
+func (response UpdateWorkflow200JSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflow400JSONResponse struct{ ErrorResponseJSONResponse }
+
+func (response UpdateWorkflow400JSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorResponseJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflow404JSONResponse ErrorResponse
+
+func (response UpdateWorkflow404JSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -3567,6 +3867,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/runs/{id}/report)
 	GetRunReport(ctx context.Context, request GetRunReportRequestObject) (GetRunReportResponseObject, error)
 
+	// (POST /api/v1/runs/{id}/request-integration)
+	RequestRunIntegration(ctx context.Context, request RequestRunIntegrationRequestObject) (RequestRunIntegrationResponseObject, error)
+
 	// (POST /api/v1/runs/{id}/verify)
 	VerifyRun(ctx context.Context, request VerifyRunRequestObject) (VerifyRunResponseObject, error)
 
@@ -3582,6 +3885,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1/tasks/{id}/plan)
 	PlanTask(ctx context.Context, request PlanTaskRequestObject) (PlanTaskResponseObject, error)
 
+	// (POST /api/v1/tasks/{id}/run)
+	RunTask(ctx context.Context, request RunTaskRequestObject) (RunTaskResponseObject, error)
+
 	// (GET /api/v1/workflows)
 	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
 
@@ -3590,6 +3896,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/workflows/{id})
 	GetWorkflow(ctx context.Context, request GetWorkflowRequestObject) (GetWorkflowResponseObject, error)
+
+	// (PUT /api/v1/workflows/{id})
+	UpdateWorkflow(ctx context.Context, request UpdateWorkflowRequestObject) (UpdateWorkflowResponseObject, error)
 
 	// (POST /api/v1/workflows/{id}/run)
 	RunWorkflow(ctx context.Context, request RunWorkflowRequestObject) (RunWorkflowResponseObject, error)
@@ -4550,6 +4859,39 @@ func (sh *strictHandler) GetRunReport(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// RequestRunIntegration operation middleware
+func (sh *strictHandler) RequestRunIntegration(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request RequestRunIntegrationRequestObject
+
+	request.Id = id
+
+	var body RequestRunIntegrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestRunIntegration(ctx, request.(RequestRunIntegrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestRunIntegration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestRunIntegrationResponseObject); ok {
+		if err := validResponse.VisitRequestRunIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // VerifyRun operation middleware
 func (sh *strictHandler) VerifyRun(w http.ResponseWriter, r *http.Request, id IDParam) {
 	var request VerifyRunRequestObject
@@ -4695,6 +5037,42 @@ func (sh *strictHandler) PlanTask(w http.ResponseWriter, r *http.Request, id IDP
 	}
 }
 
+// RunTask operation middleware
+func (sh *strictHandler) RunTask(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request RunTaskRequestObject
+
+	request.Id = id
+
+	var body RunTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RunTask(ctx, request.(RunTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunTaskResponseObject); ok {
+		if err := validResponse.VisitRunTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListWorkflows operation middleware
 func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request, params ListWorkflowsParams) {
 	var request ListWorkflowsRequestObject
@@ -4771,6 +5149,39 @@ func (sh *strictHandler) GetWorkflow(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWorkflowResponseObject); ok {
 		if err := validResponse.VisitGetWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateWorkflow operation middleware
+func (sh *strictHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request, id IDParam) {
+	var request UpdateWorkflowRequestObject
+
+	request.Id = id
+
+	var body UpdateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateWorkflow(ctx, request.(UpdateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateWorkflowResponseObject); ok {
+		if err := validResponse.VisitUpdateWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

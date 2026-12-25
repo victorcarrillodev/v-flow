@@ -264,7 +264,32 @@ func newTaskCommand(opts *GlobalOpts) *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(create, list)
+	var runAgent string
+	var runAllowDirty bool
+	runCmd := &cobra.Command{
+		Use:   "run [task-id]",
+		Short: "Execute a task in an isolated worktree",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := opts.client()
+			if err != nil {
+				return err
+			}
+			body := map[string]any{
+				"agent_id":              runAgent,
+				"allow_dirty_from_head": runAllowDirty,
+			}
+			var out map[string]any
+			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/tasks/"+url.PathEscape(args[0])+"/run", body, &out); err != nil {
+				return err
+			}
+			return printResult(cmd, opts.JSON, out, "")
+		},
+	}
+	runCmd.Flags().StringVar(&runAgent, "agent", "", "Override agent ID")
+	runCmd.Flags().BoolVar(&runAllowDirty, "allow-dirty", false, "Allow creating worktree from dirty HEAD")
+
+	cmd.AddCommand(create, list, runCmd)
 	return cmd
 }
 

@@ -114,8 +114,8 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 const listAuditLogsFiltered = `-- name: ListAuditLogsFiltered :many
 SELECT id, project_id, actor, resource, "action", policy_decision, approval_id, result, detail, correlation_id, created_at FROM audit_logs
 WHERE (? = '' OR project_id = ?)
-  AND (? = '' OR actor = ?)
-  AND (? = '' OR action = ?)
+  AND (? = '' OR actor LIKE '%' || ? || '%')
+  AND (? = '' OR action LIKE '%' || ? || '%')
   AND (? = '' OR resource LIKE '%' || ? || '%' OR detail LIKE '%' || ? || '%')
 ORDER BY created_at DESC
 LIMIT ?
@@ -125,9 +125,9 @@ type ListAuditLogsFilteredParams struct {
 	Column1   any            `json:"column_1"`
 	ProjectID string         `json:"project_id"`
 	Column3   any            `json:"column_3"`
-	Actor     string         `json:"actor"`
+	Column4   sql.NullString `json:"column_4"`
 	Column5   any            `json:"column_5"`
-	Action    string         `json:"action"`
+	Column6   sql.NullString `json:"column_6"`
 	Column7   any            `json:"column_7"`
 	Column8   sql.NullString `json:"column_8"`
 	Column9   sql.NullString `json:"column_9"`
@@ -139,9 +139,9 @@ func (q *Queries) ListAuditLogsFiltered(ctx context.Context, arg ListAuditLogsFi
 		arg.Column1,
 		arg.ProjectID,
 		arg.Column3,
-		arg.Actor,
+		arg.Column4,
 		arg.Column5,
-		arg.Action,
+		arg.Column6,
 		arg.Column7,
 		arg.Column8,
 		arg.Column9,

@@ -49,6 +49,9 @@ describe("VFlowClient", () => {
 		expect(client.buildEventsWebSocketUrl(42)).toBe(
 			"ws://127.0.0.1:47890/api/v1/events/ws?after_seq=42&token=abc",
 		);
+		expect(client.buildEventsWebSocketUrl(0)).toBe(
+			"ws://127.0.0.1:47890/api/v1/events/ws?after_seq=0&token=abc",
+		);
 	});
 
 	it("updates baseUrl and bearer token via configure()", async () => {
@@ -99,5 +102,74 @@ describe("VFlowClient", () => {
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
+	});
+
+	it("calls updateWorkflow, runTask, and requestRunIntegration with CSRF header", async () => {
+		const fetchMock = vi.fn<typeof fetch>(async (input) => {
+			const url = String(input);
+			if (url.includes("/workflows/")) {
+				return new Response(
+					JSON.stringify({
+						id: "wf-1",
+						project_id: "p-1",
+						name: "Updated",
+						schema_version: "1.0",
+						definition_yaml: "schema_version: '1.0'",
+						version: 2,
+						created_at: "",
+						updated_at: "",
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			if (url.includes("/tasks/")) {
+				return new Response(
+					JSON.stringify({
+						id: "run-1",
+						project_id: "p-1",
+						execution_id: "ex-1",
+						task_id: "t-1",
+						agent_id: "mock",
+						attempt: 1,
+						status: "running",
+						created_at: "",
+						updated_at: "",
+					}),
+					{ status: 202, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			return new Response(
+				JSON.stringify({
+					id: "app-1",
+					project_id: "p-1",
+					gate_type: "integration",
+					status: "pending",
+					risk_level: "high",
+					reason: "integrate",
+					created_at: "",
+					updated_at: "",
+				}),
+				{ status: 201, headers: { "Content-Type": "application/json" } },
+			);
+		});
+
+		const client = new VFlowClient({
+			baseUrl: "http://127.0.0.1:47890",
+			token: "tok",
+			fetchImpl: fetchMock,
+		});
+
+		const wf = await client.updateWorkflow("wf-1", {
+			name: "Updated",
+			definition_yaml: "schema_version: '1.0'",
+		});
+		expect(wf.version).toBe(2);
+
+		const run = await client.runTask("t-1", { agent_id: "mock" });
+		expect(run.id).toBe("run-1");
+
+		const app = await client.requestRunIntegration("run-1", { mode: "pr_branch" });
+		expect(app.gate_type).toBe("integration");
+		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 });

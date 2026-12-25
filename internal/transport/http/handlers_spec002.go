@@ -111,7 +111,7 @@ func (s *Server) UpdateAgentConfig(ctx context.Context, req gen.UpdateAgentConfi
 	if req.Body.EnvRefs != nil {
 		envRefs = *req.Body.EnvRefs
 	}
-	agent, err := s.hooks.UpdateAgentConfig(ctx, req.Id, ptrVal(req.Body.BinaryPath), envRefs)
+	agent, err := s.hooks.UpdateAgentConfig(ctx, req.Id, ptrVal(req.Body.BinaryPath), req.Body.BinaryPath != nil, envRefs)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return gen.UpdateAgentConfig404JSONResponse{Code: "not_found", Message: err.Error()}, nil
@@ -159,6 +159,52 @@ func (s *Server) ResumeExecution(ctx context.Context, req gen.ResumeExecutionReq
 		return gen.ResumeExecution400JSONResponse{ErrorResponseJSONResponse: errPayload("resume_failed", err.Error())}, nil
 	}
 	return gen.ResumeExecution202JSONResponse(toAPIExecution(ex)), nil
+}
+
+func (s *Server) RunTask(ctx context.Context, req gen.RunTaskRequestObject) (gen.RunTaskResponseObject, error) {
+	if s.hooks.RunTask == nil {
+		return gen.RunTask400JSONResponse{ErrorResponseJSONResponse: errPayload("not_configured", "task runner not wired")}, nil
+	}
+	agentID := ""
+	allowDirty := false
+	if req.Body != nil {
+		agentID = ptrVal(req.Body.AgentId)
+		if req.Body.AllowDirtyFromHead != nil {
+			allowDirty = *req.Body.AllowDirtyFromHead
+		}
+	}
+	run, err := s.hooks.RunTask(ctx, req.Id, agentID, allowDirty)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return gen.RunTask404JSONResponse{Code: "not_found", Message: err.Error()}, nil
+		}
+		return gen.RunTask400JSONResponse{ErrorResponseJSONResponse: errPayload("run_failed", err.Error())}, nil
+	}
+	return gen.RunTask202JSONResponse(toAPIRun(run)), nil
+}
+
+func (s *Server) RequestRunIntegration(ctx context.Context, req gen.RequestRunIntegrationRequestObject) (gen.RequestRunIntegrationResponseObject, error) {
+	if req.Body == nil {
+		return gen.RequestRunIntegration400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "request body is required")}, nil
+	}
+	if s.hooks.RequestIntegration == nil {
+		return gen.RequestRunIntegration400JSONResponse{ErrorResponseJSONResponse: errPayload("not_configured", "integration hook not wired")}, nil
+	}
+	app, err := s.hooks.RequestIntegration(
+		ctx,
+		req.Id,
+		domain.IntegrationMode(req.Body.Mode),
+		ptrVal(req.Body.TargetBranch),
+		ptrVal(req.Body.CommitMsg),
+		ptrVal(req.Body.Actor),
+	)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return gen.RequestRunIntegration404JSONResponse{Code: "not_found", Message: err.Error()}, nil
+		}
+		return gen.RequestRunIntegration400JSONResponse{ErrorResponseJSONResponse: errPayload("request_failed", err.Error())}, nil
+	}
+	return gen.RequestRunIntegration201JSONResponse(toAPIApproval(app)), nil
 }
 
 func (s *Server) recordAudit(ctx context.Context, projectID, actor, resource, action, decision, result, detail string) {

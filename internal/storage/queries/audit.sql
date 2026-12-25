@@ -14,8 +14,8 @@ LIMIT ?;
 -- name: ListAuditLogsFiltered :many
 SELECT * FROM audit_logs
 WHERE (? = '' OR project_id = ?)
-  AND (? = '' OR actor = ?)
-  AND (? = '' OR action = ?)
+  AND (? = '' OR actor LIKE '%' || ? || '%')
+  AND (? = '' OR action LIKE '%' || ? || '%')
   AND (? = '' OR resource LIKE '%' || ? || '%' OR detail LIKE '%' || ? || '%')
 ORDER BY created_at DESC
 LIMIT ?;

@@ -1,15 +1,14 @@
 import { ActionButton, type Locale, SimpleTooltip, toast } from "@vflow/ui";
 import {
-	computeAutoLayout,
 	NODE_CATALOG,
+	parseWorkflowYAML,
 	type RFEdge,
 	type RFNode,
 	type RFNodeData,
 	reactFlowToWorkflow,
 	serializeWorkflowYAML,
-	workflowToReactFlow,
 } from "@vflow/workflow-schema";
-import { addEdge, type Connection, type Node, useEdgesState, useNodesState } from "@xyflow/react";
+import type { Node } from "@xyflow/react";
 import {
 	Activity,
 	Bot,
@@ -20,7 +19,7 @@ import {
 	Settings,
 	ShieldCheck,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AppTopbar } from "../components/AppTopbar.js";
 import { RunDetailsPanels } from "../components/RunDetailsPanels.js";
 import { WORKFLOW_NODE_ARCHETYPE } from "../components/WorkflowNodes.js";
@@ -31,6 +30,7 @@ import {
 	WorkflowNodeVisual,
 	WorkflowYamlPanel,
 } from "../components/WorkflowPanels.js";
+import { useWorkflowGraphState } from "../components/workflow/useWorkflowGraphState.js";
 import { StudioSection, SubLabel } from "./StudioSection.js";
 import {
 	MOCK_AGENTS,
@@ -85,37 +85,22 @@ export function OrganismSections({
 		);
 	}, [eventFilter]);
 
-	// Section 15: Live Mini Workflow Designer state
-	const initialRf = useMemo(() => workflowToReactFlow(MOCK_MINI_WORKFLOW), []);
-	const [nodes, setNodes, onNodesChange] = useNodesState<Node<RFNodeData>>(
-		initialRf.nodes as Node<RFNodeData>[],
-	);
-	const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>(initialRf.edges);
-	const [selectedNodeId, setSelectedNodeId] = useState("n3");
-	const [selectedEdgeId, setSelectedEdgeId] = useState("");
+	// Section 15: Live Mini Workflow Designer state (shared graph hook)
 	const [showYaml, setShowYaml] = useState(false);
 	const [yamlText, setYamlText] = useState(() => serializeWorkflowYAML(MOCK_MINI_WORKFLOW));
 
-	const syncYaml = (nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[]) => {
+	const syncYaml = useCallback((nextNodes: Node<RFNodeData>[], nextEdges: RFEdge[]) => {
 		const schema = reactFlowToWorkflow(nextNodes as unknown as RFNode[], nextEdges, {
 			name: MOCK_MINI_WORKFLOW.name,
 		});
 		setYamlText(serializeWorkflowYAML(schema));
-	};
+	}, []);
 
-	const onConnect = (params: Connection) => {
-		setEdges((eds) => {
-			const next = addEdge(
-				{ id: `e-${params.source}-${params.target}-${Date.now()}`, ...params },
-				eds,
-			);
-			syncYaml(nodes, next);
-			return next;
-		});
-	};
-
-	const selectedNode = nodes.find((n) => n.id === selectedNodeId);
-	const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
+	const wfGraph = useWorkflowGraphState({
+		initialSchema: MOCK_MINI_WORKFLOW,
+		initialSelectedNodeId: "n3",
+		onGraphMutated: syncYaml,
+	});
 
 	return (
 		<>
@@ -193,6 +178,7 @@ export function OrganismSections({
 											<button
 												key={item.id}
 												type="button"
+												aria-label={item.label}
 												onClick={() => setActiveNav(item.id)}
 												className={`vf-nav-item w-full cursor-pointer text-left ${active ? "vf-nav-item-active" : ""} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
 											>
@@ -225,7 +211,7 @@ export function OrganismSections({
 				tier="organisms"
 				title="14. RunDetailsPanels: Timeline, Consola ANSI, DiffViewer & VerificationReport"
 				description="Organismo completo de inspección de ejecuciones usado en TasksMonitorView."
-				sourceHint="apps/web/src/components/RunDetailsPanels.tsx · packages/ui/src/components/DiffAndConsole.tsx"
+				sourceHint="apps/web/src/components/RunDetailsPanels.tsx · packages/ui/src/components/DiffViewer.tsx · AnsiLogConsole.tsx"
 				tokensUsed={["--vf-console-bg", "--vf-diff-add-bg", "--vf-diff-del-bg", "--vf-verifying-*"]}
 				review={getRev("organisms-run-monitor")}
 				onChangeReview={(next) => onChangeReview("organisms-run-monitor", next)}
@@ -294,115 +280,64 @@ export function OrganismSections({
 						</ActionButton>
 					</div>
 
-					<div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_1fr_256px]">
+					<div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[220px_1fr_256px]">
 						<WorkflowNodePalette
 							locale={locale === "es" ? "es" : "en"}
 							onDragStart={(e, entry) => {
 								e.dataTransfer.setData("application/vflow-node-type", entry.type);
 							}}
-							onAddNode={(entry) => {
-								const id = `n-${nodes.length + 1}`;
-								const next: Node<RFNodeData>[] = [
-									...nodes,
-									{
-										id,
-										type: "vflow",
-										position: { x: 80 + (nodes.length % 3) * 200, y: 60 + nodes.length * 40 },
-										data: {
-											nodeType: entry.type,
-											label: entry.label,
-											config: { ...entry.defaultConfig },
-										},
-									},
-								];
-								setNodes(next);
-								setSelectedNodeId(id);
-								syncYaml(next, edges);
-							}}
+							onAddNode={(entry) => wfGraph.addNode(entry.type)}
 						/>
 
 						<WorkflowCanvas
 							locale={locale === "es" ? "es" : "en"}
 							theme={theme}
-							nodes={nodes}
-							edges={edges}
-							onNodesChange={onNodesChange}
-							onEdgesChange={onEdgesChange}
-							onConnect={onConnect}
+							nodes={wfGraph.nodes}
+							edges={wfGraph.edges}
+							onNodesChange={wfGraph.onNodesChange}
+							onEdgesChange={wfGraph.onEdgesChange}
+							onNodeDragStop={wfGraph.onNodeDragStop}
+							onDelete={wfGraph.onDelete}
+							onConnect={wfGraph.onConnect}
 							onNodeClick={(nodeId) => {
-								setSelectedNodeId(nodeId);
-								setSelectedEdgeId("");
+								wfGraph.setSelectedNodeId(nodeId);
+								wfGraph.setSelectedEdgeId("");
 							}}
 							onEdgeClick={(edgeId) => {
-								setSelectedEdgeId(edgeId);
-								setSelectedNodeId("");
+								wfGraph.setSelectedEdgeId(edgeId);
+								wfGraph.setSelectedNodeId("");
 							}}
 							onPaneClick={() => {
-								setSelectedNodeId("");
-								setSelectedEdgeId("");
+								wfGraph.setSelectedNodeId("");
+								wfGraph.setSelectedEdgeId("");
 							}}
-							onAutoLayout={() => {
-								const schema = reactFlowToWorkflow(nodes as unknown as RFNode[], edges, {
-									name: MOCK_MINI_WORKFLOW.name,
-								});
-								const layout = computeAutoLayout(schema);
-								const next = nodes.map((n) => ({ ...n, position: layout[n.id] ?? n.position }));
-								setNodes(next);
-								syncYaml(next, edges);
-							}}
-							className="h-[460px]"
+							onDropNodeType={(nodeType, position) =>
+								wfGraph.addNode(nodeType, { x: position.x - 80, y: position.y - 24 })
+							}
+							onAutoLayout={() => wfGraph.applyAutoLayout({ name: MOCK_MINI_WORKFLOW.name })}
+							className="h-full min-h-[560px]"
 						/>
 
 						<WorkflowInspector
 							locale={locale === "es" ? "es" : "en"}
 							agents={MOCK_AGENTS}
-							nodes={nodes}
-							edges={edges}
-							selectedNode={selectedNode}
-							selectedEdge={selectedEdge}
+							nodes={wfGraph.nodes}
+							edges={wfGraph.edges}
+							selectedNode={wfGraph.selectedNode}
+							selectedEdge={wfGraph.selectedEdge}
 							onSelectNode={(nodeId) => {
-								setSelectedNodeId(nodeId);
-								setSelectedEdgeId("");
+								wfGraph.setSelectedNodeId(nodeId);
+								wfGraph.setSelectedEdgeId("");
 							}}
 							onSelectEdge={(edgeId) => {
-								setSelectedEdgeId(edgeId);
-								setSelectedNodeId("");
+								wfGraph.setSelectedEdgeId(edgeId);
+								wfGraph.setSelectedNodeId("");
 							}}
-							onUpdateEdgeCondition={(edgeId, cond) => {
-								const next = edges.map((ed) => (ed.id === edgeId ? { ...ed, label: cond } : ed));
-								setEdges(next);
-								syncYaml(nodes, next);
-							}}
-							onDeleteEdge={(edgeId) => {
-								const next = edges.filter((ed) => ed.id !== edgeId);
-								setEdges(next);
-								setSelectedEdgeId("");
-								syncYaml(nodes, next);
-							}}
-							onUpdateNodeLabel={(nodeId, label) => {
-								const next = nodes.map((n) =>
-									n.id === nodeId ? { ...n, data: { ...n.data, label } } : n,
-								);
-								setNodes(next);
-								syncYaml(next, edges);
-							}}
-							onUpdateNodeConfig={(nodeId, key, value) => {
-								const next = nodes.map((n) =>
-									n.id === nodeId
-										? { ...n, data: { ...n.data, config: { ...n.data.config, [key]: value } } }
-										: n,
-								);
-								setNodes(next);
-								syncYaml(next, edges);
-							}}
-							onDeleteNode={(nodeId) => {
-								const nextNodes = nodes.filter((n) => n.id !== nodeId);
-								const nextEdges = edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
-								setNodes(nextNodes);
-								setEdges(nextEdges);
-								setSelectedNodeId("");
-								syncYaml(nextNodes, nextEdges);
-							}}
+							onUpdateEdgeCondition={wfGraph.updateEdgeCondition}
+							onDeleteEdge={wfGraph.deleteEdge}
+							onUpdateNodeLabel={wfGraph.updateNodeLabel}
+							onUpdateNodeConfig={wfGraph.updateNodeConfig}
+							onDeleteNode={wfGraph.deleteNode}
 						/>
 					</div>
 
@@ -411,7 +346,15 @@ export function OrganismSections({
 							locale={locale === "es" ? "es" : "en"}
 							yamlText={yamlText}
 							onYamlChange={setYamlText}
-							onApply={() => toast.info("YAML sincronizado en vista previa")}
+							onApply={() => {
+								try {
+									const parsed = parseWorkflowYAML(yamlText);
+									wfGraph.loadSchema(parsed);
+									toast.success("YAML aplicado al canvas");
+								} catch (err) {
+									toast.error(err instanceof Error ? err.message : "YAML inválido");
+								}
+							}}
 						/>
 					)}
 				</div>

@@ -20,6 +20,7 @@ migrate-up:
 test:
 	go test -race ./...
 	bun run test
+	cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 lint:
 	go vet ./...

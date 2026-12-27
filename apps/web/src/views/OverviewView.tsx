@@ -287,8 +287,6 @@ export function OverviewView() {
 					) : (
 						<ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 							{agents.map((a) => {
-								const st =
-									a.available && a.healthy ? "succeeded" : a.available ? "interrupted" : "blocked";
 								const stLabel =
 									a.available && a.healthy ? "healthy" : a.available ? "degraded" : "unavailable";
 								return (
@@ -302,7 +300,7 @@ export function OverviewView() {
 											</IconWell>
 											<span className="truncate font-medium">{a.name}</span>
 										</div>
-										<StatusBadge status={st} label={stLabel} />
+										<StatusBadge status={stLabel} label={tStatus(locale, stLabel)} />
 									</li>
 								);
 							})}

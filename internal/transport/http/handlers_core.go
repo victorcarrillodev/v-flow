@@ -154,16 +154,25 @@ func (s *Server) ListWorkflows(ctx context.Context, req gen.ListWorkflowsRequest
 	return out, nil
 }
 
+func parseAndValidateWorkflowYAML(raw string) (domain.WorkflowDefinition, []string, string, error) {
+	var def domain.WorkflowDefinition
+	if err := yaml.Unmarshal([]byte(raw), &def); err != nil {
+		return domain.WorkflowDefinition{}, nil, "invalid_yaml", err
+	}
+	order, err := domain.ValidateWorkflow(def)
+	if err != nil {
+		return domain.WorkflowDefinition{}, nil, "invalid_workflow", err
+	}
+	return def, order, "", nil
+}
+
 func (s *Server) CreateWorkflow(ctx context.Context, req gen.CreateWorkflowRequestObject) (gen.CreateWorkflowResponseObject, error) {
 	if req.Body == nil || req.Body.ProjectId == "" || req.Body.Name == "" || req.Body.DefinitionYaml == "" {
 		return gen.CreateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "project_id, name, and definition_yaml are required")}, nil
 	}
-	var def domain.WorkflowDefinition
-	if err := yaml.Unmarshal([]byte(req.Body.DefinitionYaml), &def); err != nil {
-		return gen.CreateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_yaml", err.Error())}, nil
-	}
-	if _, err := domain.ValidateWorkflow(def); err != nil {
-		return gen.CreateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_workflow", err.Error())}, nil
+	def, _, code, err := parseAndValidateWorkflowYAML(req.Body.DefinitionYaml)
+	if err != nil {
+		return gen.CreateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload(code, err.Error())}, nil
 	}
 	wf, err := s.db.CreateWorkflow(ctx, domain.Workflow{
 		ProjectID:      req.Body.ProjectId,
@@ -194,12 +203,9 @@ func (s *Server) UpdateWorkflow(ctx context.Context, req gen.UpdateWorkflowReque
 	if req.Body == nil || req.Body.Name == "" || req.Body.DefinitionYaml == "" {
 		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "name and definition_yaml are required")}, nil
 	}
-	var def domain.WorkflowDefinition
-	if err := yaml.Unmarshal([]byte(req.Body.DefinitionYaml), &def); err != nil {
-		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_yaml", err.Error())}, nil
-	}
-	if _, err := domain.ValidateWorkflow(def); err != nil {
-		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_workflow", err.Error())}, nil
+	def, _, code, err := parseAndValidateWorkflowYAML(req.Body.DefinitionYaml)
+	if err != nil {
+		return gen.UpdateWorkflow400JSONResponse{ErrorResponseJSONResponse: errPayload(code, err.Error())}, nil
 	}
 	updated, err := s.db.UpdateWorkflow(ctx, domain.Workflow{
 		ID:             req.Id,
@@ -225,12 +231,7 @@ func (s *Server) ValidateWorkflow(ctx context.Context, req gen.ValidateWorkflowR
 		}
 		return nil, err
 	}
-	var def domain.WorkflowDefinition
-	if err := yaml.Unmarshal([]byte(wf.DefinitionYAML), &def); err != nil {
-		msg := err.Error()
-		return gen.ValidateWorkflow200JSONResponse{Valid: false, Error: &msg}, nil
-	}
-	order, err := domain.ValidateWorkflow(def)
+	_, order, _, err := parseAndValidateWorkflowYAML(wf.DefinitionYAML)
 	if err != nil {
 		msg := err.Error()
 		return gen.ValidateWorkflow200JSONResponse{Valid: false, Error: &msg}, nil
@@ -290,7 +291,10 @@ func (s *Server) CancelExecution(ctx context.Context, req gen.CancelExecutionReq
 	}
 	ex, err := s.db.GetExecution(ctx, req.Id)
 	if err != nil {
-		return gen.CancelExecution404JSONResponse{ErrorResponseJSONResponse: errPayload("not_found", err.Error())}, nil
+		if errors.Is(err, domain.ErrNotFound) {
+			return gen.CancelExecution404JSONResponse{ErrorResponseJSONResponse: errPayload("not_found", err.Error())}, nil
+		}
+		return nil, err
 	}
 	return gen.CancelExecution200JSONResponse(toAPIExecution(ex)), nil
 }

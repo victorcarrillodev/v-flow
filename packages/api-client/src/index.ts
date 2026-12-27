@@ -293,7 +293,12 @@ export class VFlowClient {
 		return `${wsBase}/api/v1/events/ws${qs ? `?${qs}` : ""}`;
 	}
 
-	private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+	private async request<T>(
+		method: string,
+		path: string,
+		body?: unknown,
+		signal?: AbortSignal,
+	): Promise<T> {
 		const headers: Record<string, string> = { Accept: "application/json" };
 		if (this.token) headers.Authorization = `Bearer ${this.token}`;
 		if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
@@ -305,6 +310,7 @@ export class VFlowClient {
 			method,
 			headers,
 			body: body !== undefined ? JSON.stringify(body) : undefined,
+			signal,
 		});
 
 		if (!response.ok) {
@@ -314,7 +320,23 @@ export class VFlowClient {
 			};
 			try {
 				const parsed: unknown = await response.json();
-				if (isApiErrorResponse(parsed)) errBody = parsed;
+				if (isApiErrorResponse(parsed)) {
+					errBody = parsed;
+				} else if (typeof parsed === "object" && parsed !== null) {
+					const rec = parsed as Record<string, unknown>;
+					const msg =
+						typeof rec.message === "string"
+							? rec.message
+							: typeof rec.error === "string"
+								? rec.error
+								: undefined;
+					if (msg) {
+						errBody = {
+							code: typeof rec.code === "string" ? rec.code : `http_${response.status}`,
+							message: msg,
+						};
+					}
+				}
 			} catch {
 				// Keep fallback error body for non-JSON error responses.
 			}
@@ -322,7 +344,14 @@ export class VFlowClient {
 		}
 
 		if (response.status === 204) return undefined as T;
-		return (await response.json()) as T;
+		try {
+			return (await response.json()) as T;
+		} catch {
+			throw new VFlowApiError(response.status, {
+				code: "invalid_json",
+				message: "daemon returned invalid JSON response",
+			});
+		}
 	}
 }
 

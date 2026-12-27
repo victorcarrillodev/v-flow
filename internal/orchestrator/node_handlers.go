@@ -113,17 +113,27 @@ func (e *WorkflowEngine) execCapabilityResolverNode(ctx context.Context, st *exe
 	raw := strings.TrimSpace(node.Config["capabilities"])
 	if raw != "" && e.db != nil {
 		caps, err := e.db.ListCapabilities(ctx, st.project.ID)
-		if err == nil {
-			byName := make(map[string]domain.Capability, len(caps))
-			for _, c := range caps {
-				byName[c.Name] = c
-			}
-			for _, req := range strings.Split(raw, ",") {
-				name := strings.TrimSpace(req)
-				if name == "" {
-					continue
+		if err != nil {
+			return fmt.Errorf("list capabilities: %w", err)
+		}
+		if allCaps, gErr := e.db.ListCapabilities(ctx, ""); gErr == nil {
+			for _, c := range allCaps {
+				if c.ProjectID == "" {
+					caps = append(caps, c)
 				}
-				if c, ok := byName[name]; ok && c.TrustStatus != domain.TrustTrusted {
+			}
+		}
+		byName := make(map[string][]domain.Capability, len(caps))
+		for _, c := range caps {
+			byName[c.Name] = append(byName[c.Name], c)
+		}
+		for _, req := range strings.Split(raw, ",") {
+			name := strings.TrimSpace(req)
+			if name == "" {
+				continue
+			}
+			for _, c := range byName[name] {
+				if c.TrustStatus != domain.TrustTrusted {
 					return fmt.Errorf("%w: capability %q is %s and cannot be used without approval", domain.ErrQuarantined, name, c.TrustStatus)
 				}
 			}
@@ -208,7 +218,7 @@ func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node do
 	case "create_worktree":
 		ws, err := e.workspace.CreateWorktree(ctx, domain.CreateWorktreeRequest{
 			ProjectID: st.project.ID,
-			RunID:     fmt.Sprintf("%s-%s", st.execution.ID[:8], node.ID),
+			RunID:     fmt.Sprintf("%s-%s", shortID(st.execution.ID, 8), node.ID),
 			TaskSlug:  node.ID,
 			RepoPath:  st.project.RepoPath,
 		})
@@ -256,6 +266,13 @@ func (e *WorkflowEngine) execGitNode(ctx context.Context, st *execState, node do
 	default:
 		return fmt.Errorf("%w: unknown git_operation %q", domain.ErrInvalidWorkflow, node.Config["operation"])
 	}
+}
+
+func shortID(id string, n int) string {
+	if len(id) <= n {
+		return id
+	}
+	return id[:n]
 }
 
 func evalCondition(expr string, vars map[string]string) bool {

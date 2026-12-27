@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -186,8 +189,37 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 				tokenPath = paths.AuthTokenPath()
 			}
 
+			_, listenPort, _ := net.SplitHostPort(listen)
+			isAllowedLoopbackHost := func(hostport string) bool {
+				h := strings.TrimSpace(hostport)
+				p := ""
+				if parsedH, parsedP, splitErr := net.SplitHostPort(h); splitErr == nil {
+					h, p = parsedH, parsedP
+				}
+				h = strings.ToLower(strings.Trim(h, "[]"))
+				if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+					return false
+				}
+				return listenPort == "" || p == "" || p == listenPort
+			}
+
 			mux := http.NewServeMux()
 			mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+				if !isAllowedLoopbackHost(r.Host) {
+					http.Error(w, "forbidden host", http.StatusForbidden)
+					return
+				}
+				if origin := r.Header.Get("Origin"); origin != "" {
+					u, oErr := url.Parse(origin)
+					if oErr != nil || (u.Scheme != "http" && u.Scheme != "https") || !isAllowedLoopbackHost(u.Host) {
+						http.Error(w, "forbidden origin", http.StatusForbidden)
+						return
+					}
+				}
+				if sfs := r.Header.Get("Sec-Fetch-Site"); sfs == "cross-site" {
+					http.Error(w, "forbidden cross-site request", http.StatusForbidden)
+					return
+				}
 				tok := c.Token
 				if tok == "" && tokenPath != "" {
 					if raw, rErr := os.ReadFile(filepath.Clean(tokenPath)); rErr == nil { //nolint:gosec // Trusted XDG token path.
@@ -196,9 +228,6 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 				}
 				if r.Header.Get("Authorization") == "" && tok != "" {
 					r.Header.Set("Authorization", "Bearer "+tok)
-				}
-				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.Header.Get("X-VFlow-CSRF") == "" {
-					r.Header.Set("X-VFlow-CSRF", "1")
 				}
 				proxy.ServeHTTP(w, r)
 			})
@@ -218,8 +247,24 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 				Handler:           mux,
 				ReadHeaderTimeout: 10 * time.Second,
 			}
+			errCh := make(chan error, 1)
+			go func() {
+				if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+					errCh <- err
+				}
+				close(errCh)
+			}()
+			runCtx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "V-Flow Web UI listening on http://%s (proxying %s)\n", listen, c.BaseURL)
-			return srv.ListenAndServe()
+			select {
+			case <-runCtx.Done():
+				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				return srv.Shutdown(shutCtx)
+			case sErr := <-errCh:
+				return sErr
+			}
 		},
 	}
 
@@ -230,10 +275,13 @@ func newWebCommand(opts *GlobalOpts) *cobra.Command {
 
 func resolveWebDistDir(requested string, explicit bool) (string, error) {
 	hasIndex := func(d string) bool {
-		info, err := os.Stat(filepath.Join(d, "index.html"))
+		info, err := os.Stat(filepath.Join(d, "index.html")) //nolint:gosec // Explicitly checks --dir web bundle directory.
 		return err == nil && !info.IsDir()
 	}
-	clean := filepath.Clean(requested)
+	clean, absErr := filepath.Abs(requested)
+	if absErr != nil {
+		clean = filepath.Clean(requested)
+	}
 	if hasIndex(clean) {
 		return clean, nil
 	}
@@ -244,7 +292,10 @@ func resolveWebDistDir(requested string, explicit bool) (string, error) {
 				filepath.Join(exeDir, "apps", "web", "dist"),
 				filepath.Join(exeDir, "..", "apps", "web", "dist"),
 			} {
-				c := filepath.Clean(candidate)
+				c, cErr := filepath.Abs(candidate)
+				if cErr != nil {
+					c = filepath.Clean(candidate)
+				}
 				if hasIndex(c) {
 					return c, nil
 				}

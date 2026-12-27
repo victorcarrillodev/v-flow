@@ -72,6 +72,19 @@ func (m Model) filteredAuditLogs() []domain.AuditLog {
 	return out
 }
 
+func fetchSlice[T any](m Model, path string, mu *sync.Mutex, dest *[]T) func() error {
+	return func() error {
+		var out []T
+		err := m.client.DoJSON(m.ctx, http.MethodGet, path, nil, &out)
+		if err == nil {
+			mu.Lock()
+			*dest = out
+			mu.Unlock()
+		}
+		return err
+	}
+}
+
 func (m Model) fetchSnapshotCmd() tea.Cmd {
 	if m.client == nil {
 		return nil
@@ -83,66 +96,12 @@ func (m Model) fetchSnapshotCmd() tea.Cmd {
 			wg sync.WaitGroup
 		)
 		checks := []func() error{
-			func() error {
-				var out []domain.Project
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/projects", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.Projects = out
-					mu.Unlock()
-				}
-				return err
-			},
-			func() error {
-				var out []domain.Task
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/tasks", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.Tasks = out
-					mu.Unlock()
-				}
-				return err
-			},
-			func() error {
-				var out []domain.Approval
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/approvals", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.Approvals = out
-					mu.Unlock()
-				}
-				return err
-			},
-			func() error {
-				var out []domain.Agent
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/agents", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.Agents = out
-					mu.Unlock()
-				}
-				return err
-			},
-			func() error {
-				var out []domain.Capability
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/capabilities", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.Capabilities = out
-					mu.Unlock()
-				}
-				return err
-			},
-			func() error {
-				var out []domain.AuditLog
-				err := m.client.DoJSON(m.ctx, http.MethodGet, "/api/v1/audit?limit=50", nil, &out)
-				if err == nil {
-					mu.Lock()
-					s.AuditLogs = out
-					mu.Unlock()
-				}
-				return err
-			},
+			fetchSlice(m, "/api/v1/projects", &mu, &s.Projects),
+			fetchSlice(m, "/api/v1/tasks", &mu, &s.Tasks),
+			fetchSlice(m, "/api/v1/approvals", &mu, &s.Approvals),
+			fetchSlice(m, "/api/v1/agents", &mu, &s.Agents),
+			fetchSlice(m, "/api/v1/capabilities", &mu, &s.Capabilities),
+			fetchSlice(m, "/api/v1/audit?limit=50", &mu, &s.AuditLogs),
 		}
 		for _, fn := range checks {
 			wg.Add(1)
@@ -180,9 +139,9 @@ func (m Model) decideSelectedApprovalCmd(decision string) tea.Cmd {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/approvals/"+url.PathEscape(id)+"/decide", map[string]string{
 			"decision": decision, "actor": "tui:local",
 		}, nil); err != nil {
-			return statusMsg("Error: " + err.Error())
+			return statusMsg{text: "Error: " + err.Error(), isErr: true}
 		}
-		return statusMsg(fmt.Sprintf("%s (%s)", tr(m.locale, msgKey), id))
+		return statusMsg{text: fmt.Sprintf("%s (%s)", tr(m.locale, msgKey), id)}
 	}
 }
 
@@ -200,9 +159,9 @@ func (m Model) trustSelectedCapabilityCmd() tea.Cmd {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/capabilities/"+url.PathEscape(id)+"/trust", map[string]string{
 			"trust_status": "trusted", "actor": "tui:local",
 		}, nil); err != nil {
-			return statusMsg("Error: " + err.Error())
+			return statusMsg{text: "Error: " + err.Error(), isErr: true}
 		}
-		return statusMsg(tr(m.locale, "trusted_msg") + " (" + id + ")")
+		return statusMsg{text: tr(m.locale, "trusted_msg") + " (" + id + ")"}
 	}
 }
 
@@ -218,9 +177,9 @@ func (m Model) scanSelectedProjectCmd() tea.Cmd {
 	id := filtered[idx].ID
 	return func() tea.Msg {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/discovery/scan", map[string]string{"project_id": id}, nil); err != nil {
-			return statusMsg("Error: " + err.Error())
+			return statusMsg{text: "Error: " + err.Error(), isErr: true}
 		}
-		return statusMsg(tr(m.locale, "scanned_msg"))
+		return statusMsg{text: tr(m.locale, "scanned_msg")}
 	}
 }
 
@@ -230,9 +189,9 @@ func (m Model) detectAgentsCmd() tea.Cmd {
 	}
 	return func() tea.Msg {
 		if err := m.client.DoJSON(m.ctx, http.MethodPost, "/api/v1/agents/detect", nil, nil); err != nil {
-			return statusMsg("Error: " + err.Error())
+			return statusMsg{text: "Error: " + err.Error(), isErr: true}
 		}
-		return statusMsg(tr(m.locale, "detected_msg"))
+		return statusMsg{text: tr(m.locale, "detected_msg")}
 	}
 }
 

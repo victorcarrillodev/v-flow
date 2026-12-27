@@ -107,8 +107,9 @@ export function TasksMonitorView() {
 		enabled:
 			activeRunId !== "" &&
 			(activeRun?.status === "succeeded" ||
-				Boolean(verifiedRunIds[activeRunId]) ||
-				(activeRun?.status === "failed" && Boolean(activeRun?.agent_summary))),
+				activeRun?.status === "failed" ||
+				activeRun?.status === "verifying" ||
+				Boolean(verifiedRunIds[activeRunId])),
 		retry: false,
 	});
 
@@ -144,18 +145,18 @@ export function TasksMonitorView() {
 	});
 
 	const verifyMutation = useMutation({
-		mutationFn: () => apiClient.verifyRun(activeRunId),
-		onSuccess: (rep) => {
-			setVerifiedRunIds((prev) => ({ ...prev, [activeRunId]: true }));
+		mutationFn: (runId: string) => apiClient.verifyRun(runId),
+		onSuccess: (rep, runId) => {
+			setVerifiedRunIds((prev) => ({ ...prev, [runId]: true }));
 			toast.success(`Verification ${rep.status}: ${rep.summary}`);
-			void qc.invalidateQueries({ queryKey: ["run-report", activeRunId] });
+			void qc.invalidateQueries({ queryKey: ["run-report", runId] });
 			void qc.invalidateQueries({ queryKey: ["runs"] });
 		},
 		onError: (err) => toast.error(err instanceof Error ? err.message : "Verify failed"),
 	});
 
 	const cancelRunMutation = useMutation({
-		mutationFn: () => apiClient.cancelRun(activeRunId),
+		mutationFn: (runId: string) => apiClient.cancelRun(runId),
 		onSuccess: () => {
 			toast.info("Run cancelled");
 			void qc.invalidateQueries({ queryKey: ["runs"] });
@@ -174,8 +175,8 @@ export function TasksMonitorView() {
 	});
 
 	const requestIntegrationMutation = useMutation({
-		mutationFn: () =>
-			apiClient.requestRunIntegration(activeRunId, {
+		mutationFn: (runId: string) =>
+			apiClient.requestRunIntegration(runId, {
 				mode: integrateMode,
 				target_branch: integrateTarget.trim() || undefined,
 				actor: detectRuntimeActor(),
@@ -191,8 +192,8 @@ export function TasksMonitorView() {
 	});
 
 	const integrateMutation = useMutation({
-		mutationFn: () =>
-			apiClient.integrateRun(activeRunId, {
+		mutationFn: (runId: string) =>
+			apiClient.integrateRun(runId, {
 				approval_id: integrateApprovalId.trim(),
 				mode: integrateMode,
 				target_branch: integrateTarget.trim() || undefined,
@@ -208,7 +209,7 @@ export function TasksMonitorView() {
 	const filteredEvents = useMemo(() => {
 		const chronological = [...liveEvents].reverse();
 		return chronological.filter((e) => {
-			if (activeRunId && e.run_id && e.run_id !== activeRunId) return false;
+			if (activeRunId && e.run_id !== activeRunId) return false;
 			if (eventFilter.trim()) {
 				return `${e.type} ${e.actor} ${e.payload?.message ?? ""}`
 					.toLowerCase()
@@ -243,7 +244,7 @@ export function TasksMonitorView() {
 									icon={<BadgeCheck size={13} aria-hidden="true" />}
 									disabled={!activeRun.workspace_id}
 									loading={verifyMutation.isPending}
-									onClick={() => verifyMutation.mutate()}
+									onClick={() => activeRunId && verifyMutation.mutate(activeRunId)}
 								>
 									{t(locale, "verify")}
 								</ActionButton>
@@ -265,7 +266,7 @@ export function TasksMonitorView() {
 										activeRun.status === "cancelled"
 									}
 									loading={cancelRunMutation.isPending}
-									onClick={() => cancelRunMutation.mutate()}
+									onClick={() => activeRunId && cancelRunMutation.mutate(activeRunId)}
 								>
 									{t(locale, "cancel")}
 								</ActionButton>
@@ -441,9 +442,9 @@ export function TasksMonitorView() {
 				targetBranch={integrateTarget}
 				onTargetBranchChange={setIntegrateTarget}
 				requestingApproval={requestIntegrationMutation.isPending}
-				onRequestApproval={() => requestIntegrationMutation.mutate()}
+				onRequestApproval={() => activeRunId && requestIntegrationMutation.mutate(activeRunId)}
 				integrating={integrateMutation.isPending}
-				onIntegrate={() => integrateMutation.mutate()}
+				onIntegrate={() => activeRunId && integrateMutation.mutate(activeRunId)}
 			/>
 		</div>
 	);

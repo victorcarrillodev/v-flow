@@ -64,20 +64,15 @@ export function StatCard({
 	onClick?: () => void;
 }) {
 	const toneVars = TONE_VARS[tone];
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			data-highlighted={highlight ? "true" : undefined}
-			className="vf-stat-card cursor-pointer px-3.5 pt-4 pb-3.5 text-left"
-			style={{
-				borderColor: highlight ? toneVars.border : undefined,
-				borderTopColor: highlight ? toneVars.solid : undefined,
-				boxShadow: highlight
-					? `inset 0 6px 0 0 ${toneVars.solid}, 0 0 0 1px ${toneVars.border}, var(--vf-shadow-sm)`
-					: undefined,
-			}}
-		>
+	const highlightStyle = {
+		borderColor: highlight ? toneVars.border : undefined,
+		borderTopColor: highlight ? toneVars.solid : undefined,
+		boxShadow: highlight
+			? `inset 0 6px 0 0 ${toneVars.solid}, 0 0 0 1px ${toneVars.border}, var(--vf-shadow-sm)`
+			: undefined,
+	};
+	const content = (
+		<>
 			<div className="flex items-start justify-between gap-2">
 				<span className="vf-type-label">{label}</span>
 				{icon && (
@@ -97,9 +92,33 @@ export function StatCard({
 					style={{ color: highlight ? toneVars.fg : undefined }}
 				>
 					<span className="truncate">{hint}</span>
-					<ArrowUpRight size={12} aria-hidden="true" className="shrink-0 opacity-70" />
+					{onClick && <ArrowUpRight size={12} aria-hidden="true" className="shrink-0 opacity-70" />}
 				</div>
 			)}
-		</button>
+		</>
+	);
+
+	if (onClick) {
+		return (
+			<button
+				type="button"
+				onClick={onClick}
+				data-highlighted={highlight ? "true" : undefined}
+				className="vf-stat-card cursor-pointer px-3.5 pt-4 pb-3.5 text-left"
+				style={highlightStyle}
+			>
+				{content}
+			</button>
+		);
+	}
+
+	return (
+		<div
+			data-highlighted={highlight ? "true" : undefined}
+			className="vf-stat-card px-3.5 pt-4 pb-3.5 text-left"
+			style={highlightStyle}
+		>
+			{content}
+		</div>
 	);
 }

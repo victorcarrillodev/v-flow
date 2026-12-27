@@ -246,4 +246,28 @@ func TestSecurityMiddleware(t *testing.T) {
 			t.Fatalf("query token must not authenticate REST routes, got %d", code)
 		}
 	})
+
+	t.Run("empty listen addr is rejected", func(t *testing.T) {
+		if _, err := httpapi.NewServer(httpapi.Config{Addr: "", Token: h.token}); err == nil {
+			t.Fatalf("expected empty Addr to be rejected")
+		}
+	})
+
+	t.Run("invalid ws after_seq returns 400", func(t *testing.T) {
+		code, body, _ := h.do(http.MethodGet, "/api/v1/events/ws?after_seq=abc", nil, nil)
+		if code != http.StatusBadRequest || body["code"] != "invalid_after_seq" {
+			t.Fatalf("expected 400 invalid_after_seq, got %d %v", code, body)
+		}
+	})
+
+	t.Run("oversized body is rejected by MaxBytesReader", func(t *testing.T) {
+		bigName := strings.Repeat("x", (4<<20)+1024)
+		code, _, _ := h.do(http.MethodPost, "/api/v1/projects", map[string]any{
+			"name":      bigName,
+			"repo_path": t.TempDir(),
+		}, nil)
+		if code != http.StatusBadRequest && code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 400/413 for oversized body, got %d", code)
+		}
+	})
 }

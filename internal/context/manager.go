@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Chunk represents a single context fragment with explicit trust labeling (P5).
@@ -39,6 +40,12 @@ func (LocalIndexProvider) ListFiles(repoPath string, maxFiles int) ([]string, er
 	var files []string
 	err := filepath.WalkDir(cleanRepo, func(p string, d os.DirEntry, wErr error) error {
 		if wErr != nil {
+			if p == cleanRepo {
+				return wErr
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if d.IsDir() {
@@ -86,10 +93,23 @@ func (m *Manager) Build(ctx context.Context, repoPath, taskPrompt string) []Chun
 		}
 		avail := m.maxBytes - used
 		if len(c.Content) > avail {
-			c.Content = c.Content[:avail]
+			i := avail
+			for i > 0 && !utf8.RuneStart(c.Content[i]) {
+				i--
+			}
+			c.Content = c.Content[:i]
 		}
 		used += len(c.Content)
 		chunks = append(chunks, c)
+	}
+
+	if taskPrompt != "" {
+		add(Chunk{
+			Layer:      "task",
+			Source:     "task_prompt",
+			Content:    taskPrompt,
+			TrustLabel: "trusted_core",
+		})
 	}
 
 	if repoPath != "" {
@@ -101,15 +121,6 @@ func (m *Manager) Build(ctx context.Context, repoPath, taskPrompt string) []Chun
 				TrustLabel: "untrusted_context",
 			})
 		}
-	}
-
-	if taskPrompt != "" {
-		add(Chunk{
-			Layer:      "task",
-			Source:     "task_prompt",
-			Content:    taskPrompt,
-			TrustLabel: "trusted_core",
-		})
 	}
 
 	if m.memory != nil && taskPrompt != "" {

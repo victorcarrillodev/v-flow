@@ -115,7 +115,7 @@ var taskTransitions = map[TaskStatus]map[TaskStatus]bool{
 	},
 	TaskNeedsApproval: {
 		TaskReady: true, TaskAssigned: true, TaskRunning: true, TaskVerifying: true,
-		TaskSucceeded: true, TaskRetrying: true, TaskFailed: true, TaskCancelled: true,
+		TaskRetrying: true, TaskFailed: true, TaskCancelled: true,
 	},
 	TaskRetrying: {
 		TaskReady: true, TaskAssigned: true, TaskRunning: true, TaskNeedsApproval: true,

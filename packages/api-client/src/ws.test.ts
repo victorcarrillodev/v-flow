@@ -72,6 +72,41 @@ describe("EventStreamClient", () => {
 		client.reconnectNow();
 		const ws3 = FakeWebSocket.instances[2];
 		expect(ws3?.url).toContain("after_seq=3");
+
+		// Stale socket callbacks must be ignored after reconnectNow().
+		ws2?.onmessage?.({
+			data: JSON.stringify({ seq: 99, id: "stale", timestamp: "", actor: "sys", type: "stale" }),
+		} as MessageEvent<unknown>);
+		expect(client.getLastSeq()).toBe(3);
+
+		client.stop();
+	});
+
+	it("schedules reconnect cleanly if WebSocket constructor throws", () => {
+		vi.useFakeTimers();
+		let attempts = 0;
+		class ThrowingOnceWS extends FakeWebSocket {
+			constructor(url: string) {
+				attempts++;
+				if (attempts === 1) {
+					throw new Error("dial refused");
+				}
+				super(url);
+			}
+		}
+		globalThis.WebSocket = ThrowingOnceWS as unknown as typeof WebSocket;
+
+		const states: string[] = [];
+		const client = new EventStreamClient({
+			urlForAfterSeq: (seq) => `ws://127.0.0.1:47890/api/v1/events/ws?after_seq=${seq}`,
+			onEvent: () => {},
+			onStateChange: (s) => states.push(s),
+		});
+
+		client.start();
+		expect(states).toContain("closed");
+		vi.advanceTimersByTime(600);
+		expect(FakeWebSocket.instances).toHaveLength(1);
 		client.stop();
 	});
 });

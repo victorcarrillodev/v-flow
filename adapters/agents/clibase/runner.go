@@ -123,20 +123,25 @@ func Start(ctx context.Context, spec CommandSpec) (*ProcessHandle, error) {
 		return nil, fmt.Errorf("stderr pipe: %w", err)
 	}
 
-	if err := cmd.Start(); err != nil {
-		cancel()
-		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: binary %q not found", domain.ErrAgentUnavailable, spec.Binary)
-		}
-		return nil, fmt.Errorf("start %s: %w", spec.Binary, err)
-	}
-
 	h := &ProcessHandle{
 		events: make(chan domain.AgentEvent, 256),
 		cmd:    cmd,
 		cancel: cancel,
 		grace:  grace,
 		done:   make(chan struct{}),
+	}
+	cmd.Cancel = func() error {
+		h.terminateGroup()
+		return nil
+	}
+	cmd.WaitDelay = grace + time.Second
+
+	if err := cmd.Start(); err != nil {
+		cancel()
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: binary %q not found", domain.ErrAgentUnavailable, spec.Binary)
+		}
+		return nil, fmt.Errorf("start %s: %w", spec.Binary, err)
 	}
 
 	go h.supervise(runCtx, stdout, stderr)
@@ -152,10 +157,14 @@ func (h *ProcessHandle) Wait() (domain.AgentRunResult, error) {
 	return h.result, h.waitErr
 }
 
-func (h *ProcessHandle) Cancel(_ context.Context) error {
+func (h *ProcessHandle) Cancel(ctx context.Context) error {
 	h.terminateGroup()
-	<-h.done
-	return nil
+	select {
+	case <-h.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (h *ProcessHandle) supervise(runCtx context.Context, stdout, stderr io.ReadCloser) {
@@ -170,30 +179,60 @@ func (h *ProcessHandle) supervise(runCtx context.Context, stdout, stderr io.Read
 		metrics  UsageMetrics
 	)
 
+	const maxLineBytes = 1024 * 1024
+
 	readStream := func(r io.Reader, streamType string) {
 		defer wg.Done()
-		scanner := bufio.NewScanner(r)
-		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for scanner.Scan() {
-			line := scanner.Text()
-			evt := domain.AgentEvent{Type: streamType, Message: line}
-			if m, ok := ParseBestEffortMetrics(line); ok {
-				mu.Lock()
-				metrics.Add(m)
-				mu.Unlock()
-				evt.InputTokens = m.InputTokens
-				evt.OutputTokens = m.OutputTokens
-				evt.TotalTokens = m.TotalTokens
-				evt.EstimatedCost = m.CostUSD
-			}
-			if streamType == "stdout" && strings.TrimSpace(line) != "" {
-				mu.Lock()
-				lastLine = line
-				mu.Unlock()
-			}
-			select {
-			case h.events <- evt:
-			case <-runCtx.Done():
+		reader := bufio.NewReaderSize(r, 64*1024)
+		for {
+			var lineBuf bytes.Buffer
+			truncated := false
+			for {
+				frag, isPrefix, err := reader.ReadLine()
+				if len(frag) > 0 {
+					if lineBuf.Len() < maxLineBytes {
+						remain := maxLineBytes - lineBuf.Len()
+						if len(frag) > remain {
+							lineBuf.Write(frag[:remain])
+							truncated = true
+						} else {
+							lineBuf.Write(frag)
+						}
+					} else {
+						truncated = true
+					}
+				}
+				if !isPrefix || err != nil {
+					if lineBuf.Len() > 0 || err == nil {
+						line := lineBuf.String()
+						if truncated {
+							line += "...(truncated)"
+						}
+						evt := domain.AgentEvent{Type: streamType, Message: line}
+						if m, ok := ParseBestEffortMetrics(line); ok {
+							mu.Lock()
+							metrics.Add(m)
+							mu.Unlock()
+							evt.InputTokens = m.InputTokens
+							evt.OutputTokens = m.OutputTokens
+							evt.TotalTokens = m.TotalTokens
+							evt.EstimatedCost = m.CostUSD
+						}
+						if streamType == "stdout" && strings.TrimSpace(line) != "" {
+							mu.Lock()
+							lastLine = line
+							mu.Unlock()
+						}
+						select {
+						case h.events <- evt:
+						case <-runCtx.Done():
+						}
+					}
+					if err != nil {
+						return
+					}
+					break
+				}
 			}
 		}
 	}

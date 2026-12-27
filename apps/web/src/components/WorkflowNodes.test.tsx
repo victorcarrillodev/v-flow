@@ -11,6 +11,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { VFlowEdge } from "./WorkflowCanvas.js";
 import { VFlowNodeCard, WorkflowNodeVisual } from "./WorkflowNodes.js";
+import { nextUniqueNodeId } from "./workflow/useWorkflowGraphState.js";
+import { WorkflowInspector } from "./workflow/WorkflowInspector.js";
 
 function makeNodeProps(nodeType: (typeof NODE_CATALOG)[number]["type"], label: string) {
 	return {
@@ -118,5 +120,61 @@ describe("Workflow Designer differentiated nodes & thick edges", () => {
 		const selectedPath = container.querySelector(".react-flow__edge-path") as SVGPathElement | null;
 		expect(Number.parseFloat(selectedPath?.style.strokeWidth || "0")).toBe(4.5);
 		expect(container.querySelector("path.vf-edge-flow-dash")).toBeTruthy();
+	});
+
+	it("generates collision-free node IDs after deletions", () => {
+		const existing: Node<RFNodeData>[] = [
+			{
+				id: "agent-1",
+				type: "vflow",
+				position: { x: 0, y: 0 },
+				data: { nodeType: "agent", label: "A1", config: {} },
+			},
+			{
+				id: "agent-2",
+				type: "vflow",
+				position: { x: 100, y: 0 },
+				data: { nodeType: "agent", label: "A2", config: {} },
+			},
+		];
+		expect(nextUniqueNodeId("agent", existing)).toBe("agent-3");
+		// Even if agent-1 was deleted leaving agent-2 + agent-3, nextUniqueNodeId avoids agent-3 collision.
+		const afterDelete: Node<RFNodeData>[] = [
+			existing[1] as Node<RFNodeData>,
+			{
+				id: "agent-3",
+				type: "vflow",
+				position: { x: 200, y: 0 },
+				data: { nodeType: "agent", label: "A3", config: {} },
+			},
+		];
+		expect(nextUniqueNodeId("agent", afterDelete)).toBe("agent-4");
+	});
+
+	it("renders select controls in WorkflowInspector for trigger, verification, approval, and capability_resolver with empty config", () => {
+		const nodeTypes = ["trigger", "verification", "approval", "capability_resolver"] as const;
+		for (const nodeType of nodeTypes) {
+			const node: Node<RFNodeData> = {
+				id: `n-${nodeType}`,
+				type: "vflow",
+				position: { x: 0, y: 0 },
+				data: { nodeType, label: nodeType, config: {} },
+			};
+			const { container, unmount } = render(
+				<WorkflowInspector
+					locale="en"
+					nodes={[node]}
+					edges={[]}
+					selectedNode={node}
+					onUpdateEdgeCondition={() => {}}
+					onDeleteEdge={() => {}}
+					onUpdateNodeLabel={() => {}}
+					onUpdateNodeConfig={() => {}}
+					onDeleteNode={() => {}}
+				/>,
+			);
+			expect(container.querySelectorAll("select").length).toBeGreaterThanOrEqual(1);
+			unmount();
+		}
 	});
 });

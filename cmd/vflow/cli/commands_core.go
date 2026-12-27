@@ -38,10 +38,15 @@ func newProjectCommand(opts *GlobalOpts) *cobra.Command {
 			if name == "" {
 				name = filepath.Base(abs)
 			}
+			payload := map[string]string{
+				"name":      name,
+				"repo_path": abs,
+			}
+			if branch != "" {
+				payload["default_branch"] = branch
+			}
 			var out map[string]any
-			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/projects", map[string]string{
-				"name": name, "repo_path": abs, "default_branch": branch,
-			}, &out); err != nil {
+			if err := c.DoJSON(cmd.Context(), http.MethodPost, "/api/v1/projects", payload, &out); err != nil {
 				return err
 			}
 			return printResult(cmd, opts.JSON, out, fmt.Sprintf("Registered project %s (%s)", out["name"], out["id"]))
@@ -49,7 +54,7 @@ func newProjectCommand(opts *GlobalOpts) *cobra.Command {
 	}
 	add.Flags().StringVar(&name, "name", "", "Project display name")
 	add.Flags().StringVar(&repoPath, "path", ".", "Path to local Git repository")
-	add.Flags().StringVar(&branch, "branch", "main", "Default Git branch")
+	add.Flags().StringVar(&branch, "branch", "", "Default Git branch (auto-detected if omitted)")
 
 	list := &cobra.Command{
 		Use:   "list",

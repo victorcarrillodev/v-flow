@@ -8,37 +8,16 @@ import {
 	PageHeader,
 	Panel,
 	Skeleton,
-	StatusBadge,
-	TextArea,
 	TextInput,
 	t,
 	toast,
-	tStatus,
 } from "@vflow/ui";
-import {
-	AlertTriangle,
-	FileCode2,
-	FolderGit2,
-	FolderOpen,
-	GitBranch,
-	GitCommitHorizontal,
-	Layers,
-	Plus,
-	Save,
-	ScanSearch,
-	Trash2,
-} from "lucide-react";
+import { FolderGit2, FolderOpen, Plus, ScanSearch, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ProjectGitStatusPanel } from "../components/ProjectGitStatusPanel.js";
 import { DeleteProjectModal, DirectoryExplorerModal } from "../components/ProjectModals.js";
 import { apiClient, useAppStore } from "../store/appStore.js";
-
-type TauriDialogWindow = Window & {
-	__TAURI__?: {
-		core?: {
-			invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-		};
-	};
-};
+import { invokeTauri } from "../store/daemonConnection.js";
 
 export function ProjectsView() {
 	const qc = useQueryClient();
@@ -69,9 +48,7 @@ export function ProjectsView() {
 	});
 
 	useEffect(() => {
-		if (statusQ.data?.config_draft_yaml) {
-			setConfigDraft(statusQ.data.config_draft_yaml);
-		}
+		setConfigDraft(statusQ.data?.config_draft_yaml ?? "");
 	}, [statusQ.data?.config_draft_yaml, activeId]);
 
 	const registerMutation = useMutation({
@@ -119,19 +96,19 @@ export function ProjectsView() {
 	});
 
 	const saveConfigMutation = useMutation({
-		mutationFn: () => apiClient.saveProjectConfig(activeId, configDraft),
-		onSuccess: () => {
+		mutationFn: ({ projectId, yaml }: { projectId: string; yaml: string }) =>
+			apiClient.saveProjectConfig(projectId, yaml),
+		onSuccess: (_, vars) => {
 			toast.success(t(locale, "config_saved"));
-			void qc.invalidateQueries({ queryKey: ["project-status", activeId] });
+			void qc.invalidateQueries({ queryKey: ["project-status", vars.projectId] });
 		},
 		onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to save config"),
 	});
 
 	const handlePickFolder = async () => {
-		const invoke = (window as TauriDialogWindow).__TAURI__?.core?.invoke;
-		if (typeof invoke === "function") {
-			try {
-				const selected = await invoke<string | null>("pick_project_folder");
+		try {
+			const selected = await invokeTauri<string | null>("pick_project_folder");
+			if (selected !== undefined) {
 				if (selected) {
 					setRepoPath(selected);
 					if (!name.trim()) {
@@ -140,9 +117,9 @@ export function ProjectsView() {
 					}
 				}
 				return;
-			} catch (err) {
-				toast.warning(err instanceof Error ? err.message : "Native folder picker unavailable");
 			}
+		} catch (err) {
+			toast.warning(err instanceof Error ? err.message : "Native folder picker unavailable");
 		}
 		setBrowserOpen(true);
 	};
@@ -300,129 +277,19 @@ export function ProjectsView() {
 					)}
 				</Panel>
 
-				<Panel
-					title={t(locale, "workspace_git_status")}
-					icon={<GitBranch size={14} />}
-					tone={status?.is_dirty ? "approval" : "succeeded"}
-					actions={
-						status && (
-							<ActionButton
-								variant="primary"
-								size="sm"
-								icon={<Save size={13} aria-hidden="true" />}
-								loading={saveConfigMutation.isPending}
-								onClick={() => saveConfigMutation.mutate()}
-							>
-								{t(locale, "save_config")}
-							</ActionButton>
-						)
-					}
-				>
-					{statusQ.isLoading && activeId ? (
-						<Skeleton className="h-32 w-full" />
-					) : statusQ.error ? (
-						<ErrorAlert
-							message={statusQ.error.message}
-							onRetry={() => void statusQ.refetch()}
-							retryLabel={t(locale, "retry")}
-						/>
-					) : !status ? (
-						<EmptyState icon={<GitBranch size={18} />} title={t(locale, "select_project_hint")} />
-					) : (
-						<div className="flex flex-col gap-3 text-[15px]">
-							<div className="flex flex-wrap items-center gap-2">
-								<span
-									className="vf-mono inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-semibold"
-									style={{
-										background: "var(--vf-surface-elevated)",
-										border: "1px solid var(--vf-border)",
-									}}
-								>
-									<GitBranch size={12} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
-									<span>{status.branch}</span>
-								</span>
-								<StatusBadge
-									status={status.is_dirty ? "dirty" : "clean"}
-									label={tStatus(locale, status.is_dirty ? "dirty" : "clean")}
-								/>
-								<span
-									className="vf-mono inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[13px]"
-									style={{
-										background: "var(--vf-surface-elevated)",
-										border: "1px solid var(--vf-border-subtle)",
-										color: "var(--vf-text-muted)",
-									}}
-								>
-									<GitCommitHorizontal size={12} aria-hidden="true" />
-									<span>{status.head_commit.slice(0, 8)}</span>
-								</span>
-							</div>
-
-							<div className="flex flex-wrap items-center gap-1.5">
-								<span
-									className="inline-flex items-center gap-1 text-[13px]"
-									style={{ color: "var(--vf-text-muted)" }}
-								>
-									<Layers size={12} aria-hidden="true" />
-									<span>Stack:</span>
-								</span>
-								{status.detected_stack.map((tech) => (
-									<span
-										key={tech}
-										className="vf-mono rounded px-2 py-0.5 text-xs"
-										style={{
-											background: "var(--vf-accent-bg)",
-											border: "1px solid var(--vf-accent-border)",
-											color: "var(--vf-accent-fg)",
-										}}
-									>
-										{tech}
-									</span>
-								))}
-							</div>
-
-							{status.is_dirty && status.dirty_files.length > 0 && (
-								<div
-									className="rounded-md p-2.5"
-									style={{
-										background: "var(--vf-approval-bg)",
-										border: "1px solid var(--vf-approval-border)",
-									}}
-								>
-									<div className="mb-1.5 flex items-center gap-1.5 font-semibold">
-										<AlertTriangle
-											size={13}
-											aria-hidden="true"
-											style={{ color: "var(--vf-approval-fg)" }}
-										/>
-										<span>{t(locale, "dirty_tree_warning")}</span>
-									</div>
-									<ul className="vf-mono max-h-28 overflow-auto text-[13px]">
-										{status.dirty_files.map((f) => (
-											<li key={f}>{f}</li>
-										))}
-									</ul>
-								</div>
-							)}
-
-							<div className="flex flex-col gap-1.5">
-								<FieldLabel htmlFor="vflow-config-draft">
-									<span className="inline-flex items-center gap-1.5">
-										<FileCode2 size={12} aria-hidden="true" />
-										<span>.vflow/config.yaml</span>
-									</span>
-								</FieldLabel>
-								<TextArea
-									id="vflow-config-draft"
-									rows={8}
-									value={configDraft}
-									onChange={(e) => setConfigDraft(e.target.value)}
-									className="vf-mono"
-								/>
-							</div>
-						</div>
-					)}
-				</Panel>
+				<ProjectGitStatusPanel
+					locale={locale}
+					activeId={activeId}
+					status={status}
+					isLoading={statusQ.isLoading}
+					isFetching={statusQ.isFetching}
+					error={statusQ.error}
+					configDraft={configDraft}
+					saving={saveConfigMutation.isPending}
+					onConfigDraftChange={setConfigDraft}
+					onSaveConfig={() => saveConfigMutation.mutate({ projectId: activeId, yaml: configDraft })}
+					onRetry={() => void statusQ.refetch()}
+				/>
 			</div>
 
 			<DirectoryExplorerModal
@@ -444,6 +311,7 @@ export function ProjectsView() {
 				open={deleteTargetId !== ""}
 				onClose={() => setDeleteTargetId("")}
 				locale={locale}
+				projectName={projects.find((p) => p.id === deleteTargetId)?.name}
 				loading={deleteMutation.isPending}
 				onConfirm={() => deleteMutation.mutate(deleteTargetId)}
 			/>

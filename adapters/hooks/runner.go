@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
@@ -30,6 +31,7 @@ type Handler func(ctx context.Context, event string, payload map[string]string) 
 // Runner executes registered native Core hooks with anti-recursion protection.
 type Runner struct {
 	maxDepth int
+	mu       sync.RWMutex
 	handlers map[string][]Handler
 }
 
@@ -46,7 +48,9 @@ func NewRunner(maxDepth int) *Runner {
 
 // Register attaches handler to a native Core hook event.
 func (r *Runner) Register(event string, handler Handler) {
+	r.mu.Lock()
 	r.handlers[event] = append(r.handlers[event], handler)
+	r.mu.Unlock()
 }
 
 type depthKey struct{}
@@ -61,7 +65,11 @@ func (r *Runner) Fire(ctx context.Context, event string, payload map[string]stri
 	nextCtx, cancel := context.WithTimeout(context.WithValue(ctx, depthKey{}, depth+1), 10*time.Second)
 	defer cancel()
 
-	for _, h := range r.handlers[event] {
+	r.mu.RLock()
+	snapshot := append([]Handler(nil), r.handlers[event]...)
+	r.mu.RUnlock()
+
+	for _, h := range snapshot {
 		if err := h(nextCtx, event, payload); err != nil {
 			return fmt.Errorf("hook %s failed: %w", event, err)
 		}

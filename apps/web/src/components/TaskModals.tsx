@@ -53,7 +53,13 @@ export function CreateTaskModal({
 			icon={<Plus size={15} />}
 			title={t(locale, "create_task")}
 		>
-			<div className="flex flex-col gap-3">
+			<form
+				className="flex flex-col gap-3"
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (title.trim() && projectId) onSubmit();
+				}}
+			>
 				{projects.length > 0 && (
 					<div className="flex flex-col gap-1">
 						<FieldLabel htmlFor="task-project">{t(locale, "active_project")}</FieldLabel>
@@ -89,6 +95,9 @@ export function CreateTaskModal({
 							onChange={(e) => onAgentChange(e.target.value)}
 							className="vf-mono"
 						>
+							{agentId && !agents.some((ag) => ag.id === agentId) && (
+								<option value={agentId}>{agentId}</option>
+							)}
 							{agents.map((ag) => (
 								<option key={ag.id} value={ag.id}>
 									{ag.id} ({ag.name})
@@ -116,15 +125,15 @@ export function CreateTaskModal({
 				<div className="flex justify-end gap-2 pt-2">
 					<ActionButton onClick={() => onOpenChange(false)}>{t(locale, "cancel")}</ActionButton>
 					<ActionButton
+						type="submit"
 						variant="primary"
 						loading={loading}
 						disabled={!title.trim() || !projectId}
-						onClick={onSubmit}
 					>
 						{t(locale, "create")}
 					</ActionButton>
 				</div>
-			</div>
+			</form>
 		</ModalDialog>
 	);
 }

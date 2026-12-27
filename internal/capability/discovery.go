@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 )
+
+const maxCapabilityFileBytes = 10 << 20 // 10 MiB cap per scanned file
 
 // The 7 canonical capability categories.
 const (
@@ -68,6 +71,13 @@ var defaultScanRules = []scanRule{
 // Symlinks resolving outside repoPath are strictly rejected (Constitution P5).
 func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 	cleanRepo := filepath.Clean(repoPath)
+	repoInfo, statErr := os.Stat(cleanRepo)
+	if statErr != nil {
+		return nil, fmt.Errorf("stat repository %s: %w", cleanRepo, statErr)
+	}
+	if !repoInfo.IsDir() {
+		return nil, fmt.Errorf("%w: repository path %s is not a directory", domain.ErrValidation, cleanRepo)
+	}
 	resolvedRoot, err := filepath.EvalSymlinks(cleanRepo)
 	if err != nil {
 		resolvedRoot = cleanRepo
@@ -89,15 +99,19 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 				continue
 			}
 			for _, entry := range entries {
-				if !entry.IsDir() {
-					continue
-				}
 				skillDir := filepath.Join(full, entry.Name())
-				skillPath := filepath.Join(skillDir, "SKILL.md")
-				if !isWithinRoot(resolvedRoot, skillDir) || !isWithinRoot(resolvedRoot, skillPath) {
+				if !isWithinRoot(resolvedRoot, skillDir) {
 					continue
 				}
-				if _, sErr := os.Stat(skillPath); sErr != nil {
+				subInfo, subErr := os.Stat(skillDir)
+				if subErr != nil || !subInfo.IsDir() {
+					continue
+				}
+				skillPath := filepath.Join(skillDir, "SKILL.md")
+				if !isWithinRoot(resolvedRoot, skillPath) {
+					continue
+				}
+				if sInfo, sErr := os.Stat(skillPath); sErr != nil || !sInfo.Mode().IsRegular() {
 					continue
 				}
 				capItem, buildErr := buildSkillCapability(projectID, cleanRepo, resolvedRoot, skillDir, skillPath, entry.Name(), rule)
@@ -113,11 +127,12 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 				continue
 			}
 			for _, entry := range entries {
-				if entry.IsDir() {
-					continue
-				}
 				itemPath := filepath.Join(full, entry.Name())
 				if !isWithinRoot(resolvedRoot, itemPath) {
+					continue
+				}
+				itemInfo, itemErr := os.Stat(itemPath)
+				if itemErr != nil || itemInfo.IsDir() || !itemInfo.Mode().IsRegular() {
 					continue
 				}
 				capItem, buildErr := buildCapability(projectID, cleanRepo, resolvedRoot, itemPath, entry.Name(), rule)
@@ -125,6 +140,9 @@ func Discover(projectID, repoPath string) ([]domain.Capability, error) {
 					discovered = append(discovered, capItem)
 				}
 			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
 			continue
 		}
 		capItem, buildErr := buildCapability(projectID, cleanRepo, resolvedRoot, full, filepath.Base(rule.relPath), rule)
@@ -146,34 +164,75 @@ func isWithinRoot(resolvedRoot, target string) bool {
 }
 
 func buildSkillCapability(projectID, repoRoot, resolvedRoot, skillDir, skillMD, name string, rule scanRule) (domain.Capability, error) {
-	var files []string
-	var totalBytes int64
-	err := filepath.WalkDir(skillDir, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() {
-			return walkErr
-		}
-		if !isWithinRoot(resolvedRoot, path) {
-			return fmt.Errorf("symlink escapes repository root: %s", path)
-		}
-		files = append(files, path)
-		return nil
-	})
+	resolvedSkillDir, err := filepath.EvalSymlinks(skillDir)
 	if err != nil {
 		return domain.Capability{}, err
 	}
-	sort.Strings(files)
+	var relFiles []string
+	visitedDirs := make(map[string]bool)
+	var collectDir func(dir string) error
+	collectDir = func(dir string) error {
+		resolvedDir, rErr := filepath.EvalSymlinks(dir)
+		if rErr != nil {
+			return rErr
+		}
+		if visitedDirs[resolvedDir] {
+			return nil
+		}
+		visitedDirs[resolvedDir] = true
+		return filepath.WalkDir(resolvedDir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if !isWithinRoot(resolvedRoot, path) {
+				return fmt.Errorf("symlink escapes repository root: %s", path)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if d.Type()&fs.ModeSymlink != 0 {
+				info, sErr := os.Stat(path)
+				if sErr != nil {
+					return sErr
+				}
+				if info.IsDir() {
+					return collectDir(path)
+				}
+				if !info.Mode().IsRegular() {
+					return nil
+				}
+			} else if !d.Type().IsRegular() {
+				return nil
+			}
+			relToSkill, rErr := filepath.Rel(resolvedSkillDir, path)
+			if rErr != nil {
+				relToSkill = filepath.Base(path)
+			}
+			relFiles = append(relFiles, relToSkill)
+			return nil
+		})
+	}
+	if err := collectDir(resolvedSkillDir); err != nil {
+		return domain.Capability{}, err
+	}
+	sort.Strings(relFiles)
 
 	hasher := sha256.New()
-	for _, f := range files {
-		relToSkill, _ := filepath.Rel(skillDir, f)
-		data, readErr := os.ReadFile(f) //nolint:gosec // Strictly bounded inside resolvedRoot above.
-		if readErr != nil {
-			return domain.Capability{}, readErr
+	var totalBytes int64
+	for _, relToSkill := range relFiles {
+		fullPath := filepath.Join(resolvedSkillDir, relToSkill)
+		f, openErr := os.Open(fullPath) //nolint:gosec // Strictly bounded inside resolvedRoot above.
+		if openErr != nil {
+			return domain.Capability{}, openErr
 		}
-		totalBytes += int64(len(data))
 		hasher.Write([]byte(filepath.ToSlash(relToSkill)))
 		hasher.Write([]byte{0})
-		hasher.Write(data)
+		n, copyErr := io.Copy(hasher, io.LimitReader(f, maxCapabilityFileBytes))
+		_ = f.Close()
+		if copyErr != nil {
+			return domain.Capability{}, copyErr
+		}
+		totalBytes += n
 		hasher.Write([]byte{0})
 	}
 
@@ -196,7 +255,7 @@ func buildSkillCapability(projectID, repoRoot, resolvedRoot, skillDir, skillMD, 
 		TrustStatus:   domain.TrustQuarantined,
 		Metadata: map[string]string{
 			"size_bytes": fmt.Sprintf("%d", totalBytes),
-			"file_count": fmt.Sprintf("%d", len(files)),
+			"file_count": fmt.Sprintf("%d", len(relFiles)),
 			"format":     "agent-skill-md",
 		},
 	}, nil
@@ -206,7 +265,13 @@ func buildCapability(projectID, repoRoot, resolvedRoot, fullPath, name string, r
 	if !isWithinRoot(resolvedRoot, fullPath) {
 		return domain.Capability{}, fmt.Errorf("path escapes repository root: %s", fullPath)
 	}
-	data, err := os.ReadFile(fullPath) //nolint:gosec // Strictly bounded inside resolvedRoot above.
+	f, err := os.Open(fullPath) //nolint:gosec // Strictly bounded inside resolvedRoot above.
+	if err != nil {
+		return domain.Capability{}, err
+	}
+	defer func() { _ = f.Close() }()
+	hasher := sha256.New()
+	n, err := io.Copy(hasher, io.LimitReader(f, maxCapabilityFileBytes))
 	if err != nil {
 		return domain.Capability{}, err
 	}
@@ -216,17 +281,9 @@ func buildCapability(projectID, repoRoot, resolvedRoot, fullPath, name string, r
 	}
 	relSlash := filepath.ToSlash(rel)
 
-	contentHash := sha256.Sum256(data)
 	idSeed := fmt.Sprintf("%s:%s:%s:%s", projectID, rule.ecosystem, rule.category, relSlash)
 	idHash := sha256.Sum256([]byte(idSeed))
 	id := "cap-" + hex.EncodeToString(idHash[:8])
-
-	meta := map[string]string{
-		"size_bytes": fmt.Sprintf("%d", len(data)),
-	}
-	if strings.HasSuffix(relSlash, "SKILL.md") {
-		meta["format"] = "agent-skill-md"
-	}
 
 	return domain.Capability{
 		ID:            id,
@@ -236,8 +293,10 @@ func buildCapability(projectID, repoRoot, resolvedRoot, fullPath, name string, r
 		Scope:         rule.scope,
 		Ecosystem:     rule.ecosystem,
 		SourcePath:    relSlash,
-		ContentSHA256: hex.EncodeToString(contentHash[:]),
+		ContentSHA256: hex.EncodeToString(hasher.Sum(nil)),
 		TrustStatus:   domain.TrustQuarantined,
-		Metadata:      meta,
+		Metadata: map[string]string{
+			"size_bytes": fmt.Sprintf("%d", n),
+		},
 	}, nil
 }

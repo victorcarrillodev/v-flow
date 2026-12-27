@@ -101,3 +101,33 @@ func TestParseBestEffortMetrics_MalformedSafe(t *testing.T) {
 		t.Fatalf("unexpected text metrics: %+v ok=%v", m, ok)
 	}
 }
+
+func TestStart_OversizedLineTruncatesWithoutCrashing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Emit a >1.1 MiB line followed by a normal line.
+	h, err := clibase.Start(ctx, clibase.CommandSpec{
+		Binary:  "/bin/sh",
+		Args:    []string{"-c", "head -c 1150000 /dev/zero | tr '\\0' 'a'; printf '\\nDONE\\n'"},
+		WorkDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("Start oversized: %v", err)
+	}
+	var lines []string
+	for ev := range h.Events() {
+		lines = append(lines, ev.Message)
+	}
+	res, err := h.Wait()
+	if err != nil {
+		t.Fatalf("Wait oversized failed: %v", err)
+	}
+	if res.ExitCode != 0 {
+		t.Fatalf("expected exit 0, got %d", res.ExitCode)
+	}
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "DONE") {
+		t.Fatalf("expected trailing DONE line after oversized line, got %d events", len(lines))
+	}
+}

@@ -1,5 +1,5 @@
-import { Columns2, FileCode2, FileDiff, Rows3, Terminal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Columns2, FileCode2, FileDiff, Rows3 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 export interface DiffFileEntry {
 	path: string;
@@ -15,6 +15,27 @@ interface ParsedDiffLine {
 	newNum?: number;
 }
 
+const META_PREFIXES = [
+	"diff --git",
+	"index ",
+	"new file ",
+	"deleted file ",
+	"old mode ",
+	"new mode ",
+	"similarity index ",
+	"rename from ",
+	"rename to ",
+	"copy from ",
+	"copy to ",
+	"--- ",
+	"+++ ",
+	"\\ No newline at end of file",
+];
+
+function isMetaLine(line: string): boolean {
+	return META_PREFIXES.some((prefix) => line.startsWith(prefix));
+}
+
 function parsePatchLines(patch: string): ParsedDiffLine[] {
 	const raw = patch.split("\n");
 	const out: ParsedDiffLine[] = [];
@@ -28,13 +49,7 @@ function parsePatchLines(patch: string): ParsedDiffLine[] {
 				newLine = Number(match[2]);
 			}
 			out.push({ kind: "hunk", text: line });
-		} else if (
-			line.startsWith("diff --git") ||
-			line.startsWith("index ") ||
-			line.startsWith("new file ") ||
-			line.startsWith("--- ") ||
-			line.startsWith("+++ ")
-		) {
+		} else if (isMetaLine(line)) {
 			out.push({ kind: "meta", text: line });
 		} else if (line.startsWith("+")) {
 			out.push({ kind: "add", text: line, newNum: newLine++ });
@@ -50,9 +65,17 @@ function parsePatchLines(patch: string): ParsedDiffLine[] {
 function filterPatchByFile(patch: string, filePath: string): string {
 	if (!filePath) return patch;
 	const sections = patch.split(/(?=^diff --git )/m);
-	const matched = sections.filter(
-		(sec) => sec.includes(`b/${filePath}`) || sec.includes(`a/${filePath}`),
-	);
+	const headerA = ` a/${filePath} `;
+	const headerB = ` b/${filePath}`;
+	const matched = sections.filter((sec) => {
+		const firstLine = sec.split("\n", 1)[0] ?? "";
+		return (
+			firstLine.endsWith(headerB) ||
+			firstLine.includes(headerA) ||
+			sec.includes(`\n--- a/${filePath}\n`) ||
+			sec.includes(`\n+++ b/${filePath}\n`)
+		);
+	});
 	return matched.length > 0 ? matched.join("\n") : patch;
 }
 
@@ -114,7 +137,21 @@ export function DiffViewer({
 	const [mode, setMode] = useState<"unified" | "split">("unified");
 	const [selectedFile, setSelectedFile] = useState<string>("");
 
-	const activePatch = useMemo(() => filterPatchByFile(patch, selectedFile), [patch, selectedFile]);
+	useEffect(() => {
+		if (selectedFile && !files.some((f) => f.path === selectedFile)) {
+			setSelectedFile("");
+		}
+	}, [files, selectedFile]);
+
+	const activeSelectedFile = useMemo(
+		() => (files.some((f) => f.path === selectedFile) ? selectedFile : ""),
+		[files, selectedFile],
+	);
+
+	const activePatch = useMemo(
+		() => filterPatchByFile(patch, activeSelectedFile),
+		[patch, activeSelectedFile],
+	);
 	const parsed = useMemo(() => (activePatch ? parsePatchLines(activePatch) : []), [activePatch]);
 	const splitRows = useMemo(
 		() => (mode === "split" ? alignSideBySide(parsed) : []),
@@ -156,7 +193,7 @@ export function DiffViewer({
 				<span className="vf-mono vf-tabular flex items-center gap-2">
 					<FileDiff size={14} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
 					<span>
-						{files.length} file(s) changed{selectedFile ? ` — ${selectedFile}` : ""}
+						{files.length} file(s) changed{activeSelectedFile ? ` — ${activeSelectedFile}` : ""}
 					</span>
 				</span>
 				<div
@@ -207,7 +244,7 @@ export function DiffViewer({
 						</div>
 					) : (
 						<>
-							{selectedFile && (
+							{activeSelectedFile && (
 								<button
 									type="button"
 									onClick={() => setSelectedFile("")}
@@ -218,7 +255,7 @@ export function DiffViewer({
 								</button>
 							)}
 							{files.map((f) => {
-								const active = selectedFile === f.path;
+								const active = activeSelectedFile === f.path;
 								return (
 									<button
 										type="button"
@@ -310,135 +347,6 @@ export function DiffViewer({
 					)}
 				</div>
 			</div>
-		</div>
-	);
-}
-
-interface AnsiSpan {
-	text: string;
-	color?: string;
-	bold?: boolean;
-}
-
-const ANSI_COLOR_MAP: Record<number, string> = {
-	30: "var(--vf-text-muted)",
-	31: "var(--vf-failed-fg)",
-	32: "var(--vf-succeeded-fg)",
-	33: "var(--vf-approval-fg)",
-	34: "var(--vf-running-fg)",
-	35: "var(--vf-verifying-fg)",
-	36: "var(--vf-accent-fg)",
-	37: "var(--vf-console-fg)",
-	90: "var(--vf-text-muted)",
-	91: "var(--vf-failed-fg)",
-	92: "var(--vf-succeeded-fg)",
-	93: "var(--vf-approval-fg)",
-	94: "var(--vf-running-fg)",
-	95: "var(--vf-verifying-fg)",
-	96: "var(--vf-accent-fg)",
-	97: "var(--vf-text)",
-};
-
-export function parseAnsiLine(input: string): AnsiSpan[] {
-	const spans: AnsiSpan[] = [];
-	const esc = String.fromCharCode(0x1b);
-	let i = 0;
-	let buf = "";
-	let color: string | undefined;
-	let bold = false;
-
-	const flush = () => {
-		if (buf.length > 0) {
-			spans.push({ text: buf, color, bold });
-			buf = "";
-		}
-	};
-
-	while (i < input.length) {
-		if (input[i] === esc && input[i + 1] === "[") {
-			flush();
-			let j = i + 2;
-			while (j < input.length) {
-				const code = input.charCodeAt(j);
-				const isParam = (code >= 0x30 && code <= 0x39) || code === 0x3b || code === 0x3f;
-				if (!isParam) break;
-				j++;
-			}
-			const finalChar = input[j];
-			if (finalChar === "m") {
-				const params = input
-					.slice(i + 2, j)
-					.split(";")
-					.map((p) => Number.parseInt(p || "0", 10));
-				for (const code of params) {
-					if (code === 0) {
-						color = undefined;
-						bold = false;
-					} else if (code === 1) {
-						bold = true;
-					} else if (code in ANSI_COLOR_MAP) {
-						color = ANSI_COLOR_MAP[code];
-					}
-				}
-			}
-			i = j < input.length ? j + 1 : input.length;
-			continue;
-		}
-		buf += input[i] ?? "";
-		i++;
-	}
-	flush();
-	return spans;
-}
-
-export function AnsiLogConsole({
-	lines,
-	waitingLabel = "Waiting for live output...",
-}: {
-	lines: string[];
-	waitingLabel?: string;
-}) {
-	return (
-		<div
-			className="overflow-hidden rounded-md"
-			style={{ border: "1px solid var(--vf-border)", background: "var(--vf-console-bg)" }}
-		>
-			<div
-				className="flex items-center justify-between px-3 py-1.5 text-xs"
-				style={{
-					background: "var(--vf-surface-elevated)",
-					borderBottom: "1px solid var(--vf-border)",
-					color: "var(--vf-text-muted)",
-				}}
-			>
-				<span className="vf-mono flex items-center gap-1.5">
-					<Terminal size={12} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
-					<span>stdout / events</span>
-				</span>
-				<span className="vf-mono vf-tabular">{lines.length} lines</span>
-			</div>
-			<pre
-				className="vf-mono m-0 max-h-80 overflow-auto p-3 text-[13px] leading-relaxed"
-				style={{ color: "var(--vf-console-fg)" }}
-			>
-				{lines.length === 0
-					? waitingLabel
-					: lines.map((line, idx) => (
-							<div key={`log-${idx}-${line.slice(0, 16)}`}>
-								{parseAnsiLine(line).map((span, sIdx) => (
-									<span
-										key={`sp-${sIdx}`}
-										style={{
-											color: span.color,
-											fontWeight: span.bold ? 600 : 400,
-										}}
-									>
-										{span.text}
-									</span>
-								))}
-							</div>
-						))}
-			</pre>
 		</div>
 	);
 }

@@ -2,6 +2,7 @@ package logging
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -36,18 +37,36 @@ func CorrelationIDFromContext(ctx context.Context) string {
 func NewLogger(w io.Writer, levelStr, format string, redactor RedactorFunc) *slog.Logger {
 	level := parseLevel(levelStr)
 	opts := &slog.HandlerOptions{Level: level}
+	out := w
+	if redactor != nil && w != nil {
+		out = &redactingWriter{w: w, redactor: redactor}
+	}
 
 	var base slog.Handler
 	if strings.EqualFold(format, "text") {
-		base = slog.NewTextHandler(w, opts)
+		base = slog.NewTextHandler(out, opts)
 	} else {
-		base = slog.NewJSONHandler(w, opts)
+		base = slog.NewJSONHandler(out, opts)
 	}
 
 	return slog.New(&vflowHandler{
 		next:     base,
 		redactor: redactor,
 	})
+}
+
+type redactingWriter struct {
+	w        io.Writer
+	redactor RedactorFunc
+}
+
+func (rw *redactingWriter) Write(p []byte) (int, error) {
+	redacted := rw.redactor(string(p))
+	_, err := io.WriteString(rw.w, redacted)
+	if err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func parseLevel(levelStr string) slog.Level {
@@ -112,17 +131,27 @@ func (h *vflowHandler) redactAttr(a slog.Attr) slog.Attr {
 	if h.redactor == nil {
 		return a
 	}
-	switch a.Value.Kind() {
+	val := a.Value.Resolve()
+	switch val.Kind() {
 	case slog.KindString:
-		return slog.String(a.Key, h.redactor(a.Value.String()))
+		return slog.String(a.Key, h.redactor(val.String()))
 	case slog.KindGroup:
-		group := a.Value.Group()
+		group := val.Group()
 		out := make([]any, len(group))
 		for i, ga := range group {
 			out[i] = h.redactAttr(ga)
 		}
 		return slog.Group(a.Key, out...)
+	case slog.KindAny:
+		switch v := val.Any().(type) {
+		case error:
+			return slog.String(a.Key, h.redactor(v.Error()))
+		case fmt.Stringer:
+			return slog.String(a.Key, h.redactor(v.String()))
+		default:
+			return slog.Attr{Key: a.Key, Value: val}
+		}
 	default:
-		return a
+		return slog.Attr{Key: a.Key, Value: val}
 	}
 }

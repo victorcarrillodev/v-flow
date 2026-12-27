@@ -25,11 +25,11 @@ import {
 	ShieldCheck,
 	Sun,
 } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalDrawer } from "./components/ApprovalDrawer.js";
 import { AppTopbar } from "./components/AppTopbar.js";
 import { apiClient, type SectionId, useAppStore } from "./store/appStore.js";
-import { bootstrapDaemonConnection } from "./store/daemonConnection.js";
+import { bootstrapDaemonConnection, isTauriRuntime } from "./store/daemonConnection.js";
 import { AgentsView } from "./views/AgentsView.js";
 import { CapabilityHubView } from "./views/CapabilityHubView.js";
 import { OverviewView } from "./views/OverviewView.js";
@@ -57,6 +57,10 @@ const INVALIDATE_KEY_MAP: Record<string, string[][]> = {
 	"verification.": [["run-report"], ["runs"]],
 	"workspace.": [["project-status"], ["run-diff"]],
 	"workflow.": [["workflows"]],
+	"agent.": [["agents"]],
+	"project.": [["projects"], ["project-status"]],
+	"policy.": [["policies"]],
+	"audit.": [["audit"]],
 };
 
 export function App() {
@@ -74,7 +78,6 @@ export function App() {
 		toggleTheme,
 		toggleLocale,
 		toggleSidebar,
-		setSidebarCollapsed,
 		setPaletteOpen,
 		setWsState,
 		setDaemonError,
@@ -82,6 +85,10 @@ export function App() {
 		setSelectedProjectId,
 		pushEvent,
 	} = useAppStore();
+	const [isCompactViewport, setIsCompactViewport] = useState(
+		() => typeof window !== "undefined" && window.innerWidth < 1120,
+	);
+	const effectiveSidebarCollapsed = sidebarCollapsed || isCompactViewport;
 
 	const {
 		data: projects = [],
@@ -105,17 +112,15 @@ export function App() {
 		}
 	}, [projectsLoaded, projects, selectedProjectId, setSelectedProjectId]);
 
-	// Auto-collapse sidebar below 1120px so 960x640 Tauri minWidth stays spacious.
+	// Auto-collapse sidebar below 1120px in local state without overwriting persisted preference.
 	useEffect(() => {
 		const onResize = () => {
-			if (window.innerWidth < 1120) {
-				setSidebarCollapsed(true);
-			}
+			setIsCompactViewport(window.innerWidth < 1120);
 		};
 		onResize();
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
-	}, [setSidebarCollapsed]);
+	}, []);
 
 	// Ctrl+K / Cmd+K global Command Palette shortcut.
 	useEffect(() => {
@@ -146,6 +151,7 @@ export function App() {
 		};
 
 		const stream = new EventStreamClient({
+			initialSeq: useAppStore.getState().liveEvents.reduce((max, e) => Math.max(max, e.seq), 0),
 			urlForAfterSeq: (seq) => apiClient.buildEventsWebSocketUrl(seq),
 			onEvent: (evt) => {
 				pushEvent(evt);
@@ -165,6 +171,11 @@ export function App() {
 			},
 		});
 		streamRef.current = stream;
+		const initialWsUrl = apiClient.buildEventsWebSocketUrl(0);
+		if (daemonError || !/^wss?:\/\//i.test(initialWsUrl)) {
+			setWsState("closed");
+			return;
+		}
 		const startTimer = setTimeout(() => {
 			if (!cancelled) stream.start();
 		}, 0);
@@ -175,18 +186,24 @@ export function App() {
 			streamRef.current = null;
 			stream.stop();
 		};
-	}, [pushEvent, qc, setWsState]);
+	}, [daemonError, pushEvent, qc, setWsState]);
 
 	const retryDaemon = async () => {
-		const inTauri = typeof window !== "undefined" && "__TAURI__" in window;
-		const ok = await bootstrapDaemonConnection(apiClient);
-		if (inTauri && !ok) {
-			setDaemonError("daemon_bootstrap_failed");
-			return;
+		try {
+			const inTauri = isTauriRuntime();
+			const ok = await bootstrapDaemonConnection(apiClient);
+			if (inTauri && !ok) {
+				setDaemonError("daemon_bootstrap_failed");
+				return;
+			}
+			setDaemonError(null);
+			streamRef.current?.reconnectNow();
+			await qc.invalidateQueries();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "daemon_bootstrap_failed";
+			setDaemonError(msg);
+			toast.error(msg);
 		}
-		setDaemonError(null);
-		streamRef.current?.reconnectNow();
-		await qc.invalidateQueries();
 	};
 
 	const paletteItems = useMemo<CommandItem[]>(() => {
@@ -312,7 +329,7 @@ export function App() {
 				<aside
 					className="flex shrink-0 flex-col justify-between p-2.5 transition-all duration-150"
 					style={{
-						width: sidebarCollapsed
+						width: effectiveSidebarCollapsed
 							? "var(--vf-c-sidebar-collapsed-width)"
 							: "var(--vf-c-sidebar-width)",
 						background: "var(--vf-surface)",
@@ -331,13 +348,13 @@ export function App() {
 									aria-current={active ? "page" : undefined}
 									aria-label={label}
 									onClick={() => setSection(item.id)}
-									className={`vf-nav-item w-full cursor-pointer text-left ${active ? "vf-nav-item-active" : ""} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
+									className={`vf-nav-item w-full cursor-pointer text-left ${active ? "vf-nav-item-active" : ""} ${effectiveSidebarCollapsed ? "justify-center px-0" : ""}`}
 								>
 									<Icon size={16} aria-hidden="true" className="shrink-0" />
-									{!sidebarCollapsed && <span className="truncate">{label}</span>}
+									{!effectiveSidebarCollapsed && <span className="truncate">{label}</span>}
 								</button>
 							);
-							return sidebarCollapsed ? (
+							return effectiveSidebarCollapsed ? (
 								<SimpleTooltip key={item.id} label={label}>
 									{btn}
 								</SimpleTooltip>
@@ -346,7 +363,7 @@ export function App() {
 							);
 						})}
 					</nav>
-					{!sidebarCollapsed && (
+					{!effectiveSidebarCollapsed && (
 						<div
 							className="flex items-center gap-2 rounded-md px-2.5 py-2 text-xs"
 							style={{
@@ -367,7 +384,10 @@ export function App() {
 				</aside>
 
 				{/* Main Area */}
-				<main id="vf-main" className="vf-canvas-shell flex min-w-0 flex-1 flex-col overflow-auto">
+				<main
+					id="vf-main"
+					className={`vf-canvas-shell flex min-w-0 flex-1 flex-col ${section === "workflows" ? "overflow-hidden" : "overflow-auto"}`}
+				>
 					{showDaemonBanner && (
 						<div className="px-4 pt-3">
 							<ErrorAlert
@@ -409,7 +429,13 @@ export function App() {
 						</div>
 					)}
 
-					<div className="min-w-0 flex-1 p-4 md:p-5">
+					<div
+						className={
+							section === "workflows"
+								? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3 md:p-3.5"
+								: "min-w-0 flex-1 p-4 md:p-5"
+						}
+					>
 						{section === "overview" && <OverviewView />}
 						{section === "projects" && <ProjectsView />}
 						{section === "tasks" && <TasksMonitorView />}

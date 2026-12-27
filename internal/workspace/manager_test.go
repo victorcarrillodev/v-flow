@@ -211,3 +211,66 @@ func TestWorkspaceManager_AllowDirtyFromHeadAndOtherModes(t *testing.T) {
 	}
 	_ = mgr.CleanupWorktree(ctx, wsPatch)
 }
+
+func TestWorkspaceManager_CaptureDiffSkipsSymlinkAndRejectsReintegration(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	tmp := t.TempDir()
+	db, err := storage.Open(ctx, filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	proj, _ := db.CreateProject(ctx, domain.Project{
+		ID: "proj-sym", Name: "sym", RepoPath: repo, DefaultBranch: "main",
+	})
+	app, _ := db.CreateApproval(ctx, domain.Approval{
+		ID: "app-sym", ProjectID: proj.ID, GateType: domain.GateIntegration, Status: domain.ApprovalApproved,
+	})
+	art := storage.NewFileArtifactStore(filepath.Join(tmp, "artifacts"))
+	mgr := workspace.NewManager(filepath.Join(tmp, "worktrees"), db, art)
+	ws, err := mgr.CreateWorktree(ctx, domain.CreateWorktreeRequest{
+		ProjectID: proj.ID, RunID: "run-sym-1", TaskSlug: "sym", RepoPath: repo,
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree: %v", err)
+	}
+
+	// Create a regular file AND a symlink pointing to an external secret file.
+	extSecret := filepath.Join(t.TempDir(), "secret.txt")
+	_ = os.WriteFile(extSecret, []byte("TOP_SECRET_VALUE\n"), 0o600)
+	_ = os.Symlink(extSecret, filepath.Join(ws.WorktreePath, "leak.lnk"))
+	_ = os.WriteFile(filepath.Join(ws.WorktreePath, "safe.txt"), []byte("safe\n"), 0o600)
+
+	diff, err := mgr.CaptureDiff(ctx, ws)
+	if err != nil {
+		t.Fatalf("CaptureDiff: %v", err)
+	}
+	if strings.Contains(diff.Patch, "TOP_SECRET_VALUE") {
+		t.Fatalf("CaptureDiff followed symlink target: %s", diff.Patch)
+	}
+	if !strings.Contains(diff.Patch, "safe.txt") {
+		t.Fatalf("expected safe.txt in diff, got: %s", diff.Patch)
+	}
+
+	if _, err := mgr.Integrate(ctx, domain.IntegrateRequest{Workspace: ws, Mode: domain.IntegrateMerge, ApprovalID: app.ID}); err != nil {
+		t.Fatalf("first Integrate: %v", err)
+	}
+	ws.Status = "integrated"
+	if _, err := mgr.Integrate(ctx, domain.IntegrateRequest{Workspace: ws, Mode: domain.IntegrateMerge, ApprovalID: app.ID}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict on re-integration, got %v", err)
+	}
+}
+
+func TestReadProjectConfig_RejectsSymlinkEscape(t *testing.T) {
+	repo := initTestRepo(t)
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	_ = os.WriteFile(outside, []byte("SECRET_KEY=123\n"), 0o600)
+	_ = os.MkdirAll(filepath.Join(repo, ".vflow"), 0o700)
+	_ = os.Symlink(outside, filepath.Join(repo, ".vflow", "config.yaml"))
+
+	if _, _, err := workspace.ReadProjectConfig(repo); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for symlinked config.yaml, got %v", err)
+	}
+}

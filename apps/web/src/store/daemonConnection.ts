@@ -18,6 +18,22 @@ function getTauriGlobal(): TauriGlobal | undefined {
 	return (window as Window & { __TAURI__?: TauriGlobal }).__TAURI__;
 }
 
+export function isTauriRuntime(): boolean {
+	return typeof getTauriGlobal()?.core?.invoke === "function";
+}
+
+export async function invokeTauri<T>(
+	cmd: string,
+	args?: Record<string, unknown>,
+	tauriOverride?: TauriGlobal,
+): Promise<T | undefined> {
+	const invoke = (tauriOverride ?? getTauriGlobal())?.core?.invoke;
+	if (typeof invoke !== "function") {
+		return undefined;
+	}
+	return invoke<T>(cmd, args);
+}
+
 /**
  * Configures the shared API client when running inside Tauri Desktop by
  * requesting the local loopback daemon URL and bearer token from the native shell.
@@ -27,14 +43,12 @@ export async function bootstrapDaemonConnection(
 	client: VFlowClient,
 	tauriOverride?: TauriGlobal,
 ): Promise<boolean> {
-	const tauri = tauriOverride ?? getTauriGlobal();
-	const invoke = tauri?.core?.invoke;
-	if (typeof invoke !== "function") {
-		return false;
-	}
-
 	try {
-		const conn = await invoke<DaemonConnection>("get_daemon_connection");
+		const conn = await invokeTauri<DaemonConnection>(
+			"get_daemon_connection",
+			undefined,
+			tauriOverride,
+		);
 		if (
 			typeof conn?.base_url !== "string" ||
 			typeof conn?.token !== "string" ||

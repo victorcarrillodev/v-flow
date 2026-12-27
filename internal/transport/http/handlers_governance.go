@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/transport/http/gen"
@@ -35,8 +38,8 @@ func (s *Server) ListCapabilities(ctx context.Context, req gen.ListCapabilitiesR
 }
 
 func (s *Server) TriggerDiscoveryScan(ctx context.Context, req gen.TriggerDiscoveryScanRequestObject) (gen.TriggerDiscoveryScanResponseObject, error) {
-	if req.Body == nil || req.Body.ProjectId == "" {
-		return gen.TriggerDiscoveryScan200JSONResponse{}, nil
+	if req.Body == nil || strings.TrimSpace(req.Body.ProjectId) == "" {
+		return nil, fmt.Errorf("%w: project_id is required", domain.ErrValidation)
 	}
 	if s.hooks.ScanCapabilities == nil {
 		return gen.TriggerDiscoveryScan200JSONResponse{ProjectId: req.Body.ProjectId}, nil
@@ -97,12 +100,12 @@ func (s *Server) ListCapabilityBindings(ctx context.Context, req gen.ListCapabil
 }
 
 func (s *Server) CreateCapabilityBinding(ctx context.Context, req gen.CreateCapabilityBindingRequestObject) (gen.CreateCapabilityBindingResponseObject, error) {
-	if req.Body == nil || req.Body.TargetType == "" || req.Body.TargetId == "" {
-		return gen.CreateCapabilityBinding403JSONResponse{Code: "validation_error", Message: "target_type and target_id are required"}, nil
+	if req.Body == nil || strings.TrimSpace(req.Body.TargetType) == "" || strings.TrimSpace(req.Body.TargetId) == "" {
+		return nil, fmt.Errorf("%w: target_type and target_id are required", domain.ErrValidation)
 	}
 	capItem, err := s.db.GetCapability(ctx, req.Id)
 	if err != nil {
-		return gen.CreateCapabilityBinding403JSONResponse{Code: "not_found", Message: err.Error()}, nil
+		return nil, err
 	}
 	if capItem.TrustStatus != domain.TrustTrusted {
 		return gen.CreateCapabilityBinding403JSONResponse{Code: "quarantined", Message: "cannot bind untrusted or quarantined capability"}, nil
@@ -177,10 +180,19 @@ func (s *Server) UpsertPolicy(ctx context.Context, req gen.UpsertPolicyRequestOb
 	if req.Body == nil || req.Body.Scope == "" || req.Body.Name == "" {
 		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "scope, name, and autonomy_mode are required")}, nil
 	}
+	switch req.Body.Scope {
+	case "global", "project", "agent", "task", "workflow":
+	default:
+		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "scope must be global, project, agent, task, or workflow")}, nil
+	}
 	switch domain.AutonomyMode(req.Body.AutonomyMode) {
 	case domain.AutonomyManual, domain.AutonomySupervised, domain.AutonomyAutoLimited:
 	default:
 		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "autonomy_mode must be manual, supervised, or auto_limited")}, nil
+	}
+	rulesJSON := ptrVal(req.Body.RulesJson)
+	if strings.TrimSpace(rulesJSON) != "" && !json.Valid([]byte(rulesJSON)) {
+		return gen.UpsertPolicy400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", "rules_json must be valid JSON")}, nil
 	}
 	p, err := s.db.UpsertPolicy(ctx, domain.Policy{
 		ID:           ptrVal(req.Body.Id),
@@ -188,12 +200,16 @@ func (s *Server) UpsertPolicy(ctx context.Context, req gen.UpsertPolicyRequestOb
 		TargetID:     ptrVal(req.Body.TargetId),
 		Name:         req.Body.Name,
 		AutonomyMode: domain.AutonomyMode(req.Body.AutonomyMode),
-		RulesJSON:    ptrVal(req.Body.RulesJson),
+		RulesJSON:    rulesJSON,
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.recordAudit(ctx, ptrVal(req.Body.TargetId), "user:local", "policy:"+p.ID, "upsert_policy", string(p.AutonomyMode), "ok", p.Name)
+	auditProjID := ""
+	if p.Scope == "project" {
+		auditProjID = p.TargetID
+	}
+	s.recordAudit(ctx, auditProjID, "user:local", "policy:"+p.ID, "upsert_policy", string(p.AutonomyMode), "ok", p.Name)
 	return gen.UpsertPolicy200JSONResponse{
 		Id:           p.ID,
 		Scope:        p.Scope,

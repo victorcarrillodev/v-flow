@@ -78,4 +78,42 @@ func TestTUIModel_FilteredDetailAndUTF8Filter(t *testing.T) {
 	if m.filter != "ñ" {
 		t.Fatalf("expected UTF-8 rune ñ in filter, got %q", m.filter)
 	}
+
+	// Ctrl+C must quit even while filtering.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatalf("expected quit cmd on Ctrl+C during filter")
+	}
+}
+
+func TestTUIModel_PartialSnapshotScrollAndStatusClear(t *testing.T) {
+	m := NewModel(context.Background(), nil)
+	m.height = 10
+	projects := make([]domain.Project, 12)
+	for i := range projects {
+		projects[i] = domain.Project{ID: string(rune('a' + i)), Name: "proj-" + string(rune('a'+i)), DefaultBranch: "main"}
+	}
+
+	// Partial snapshot error preserves non-nil slices and sets statusText.
+	updated, _ := m.Update(snapshotMsg{Projects: projects, Err: context.DeadlineExceeded})
+	m = updated.(Model)
+	if len(m.projects) != 12 || !m.statusErr || !strings.Contains(m.statusText, "Error:") {
+		t.Fatalf("expected partial snapshot to keep projects and error status, got len=%d status=%q", len(m.projects), m.statusText)
+	}
+
+	// Scroll down past visible body height (3 lines) -> cursor remains visible in View().
+	for i := 0; i < 8; i++ {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		m = updated.(Model)
+	}
+	if !strings.Contains(m.View(), "proj-i") {
+		t.Fatalf("expected scrolled view to include cursor item proj-i, got:\n%s", m.View())
+	}
+
+	// Clean snapshot clears prior error status.
+	updated, _ = m.Update(snapshotMsg{Projects: projects})
+	m = updated.(Model)
+	if m.statusErr || m.statusText != "" {
+		t.Fatalf("expected error status cleared on clean snapshot, got %q", m.statusText)
+	}
 }

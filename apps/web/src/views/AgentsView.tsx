@@ -5,14 +5,10 @@ import {
 	AgentAdapterIcon,
 	EmptyState,
 	ErrorAlert,
-	FieldLabel,
-	IconWell,
-	ModalDialog,
 	PageHeader,
 	Panel,
 	Skeleton,
 	StatusBadge,
-	TextInput,
 	t,
 	toast,
 	tStatus,
@@ -29,6 +25,7 @@ import {
 	WifiOff,
 } from "lucide-react";
 import { useState } from "react";
+import { AddGenericAgentModal, ConfigureAgentModal } from "../components/AgentModals.js";
 import { apiClient, useAppStore } from "../store/appStore.js";
 
 export function AgentsView() {
@@ -76,17 +73,19 @@ export function AgentsView() {
 	});
 
 	const updateConfigMutation = useMutation({
-		mutationFn: (overrideEnvRefs?: Record<string, string>) => {
-			if (!configAgent) throw new Error("no agent selected");
-			const envRefs: Record<string, string> = { ...(overrideEnvRefs ?? {}) };
-			if (envKey.trim()) {
-				envRefs[envKey.trim()] = envRef.trim();
-			}
-			return apiClient.updateAgentConfig(configAgent.id, {
-				binary_path: binaryPath.trim(),
-				env_refs: Object.keys(envRefs).length > 0 ? envRefs : undefined,
-			});
-		},
+		mutationFn: ({
+			agentId,
+			binaryPath: nextBin,
+			envRefs,
+		}: {
+			agentId: string;
+			binaryPath: string;
+			envRefs?: Record<string, string>;
+		}) =>
+			apiClient.updateAgentConfig(agentId, {
+				binary_path: nextBin,
+				env_refs: envRefs && Object.keys(envRefs).length > 0 ? envRefs : undefined,
+			}),
 		onSuccess: (updated) => {
 			toast.success(t(locale, "agent_saved"));
 			setConfigAgent(updated);
@@ -279,6 +278,8 @@ export function AgentsView() {
 											onClick={() => {
 												setConfigAgent(a);
 												setBinaryPath(a.config?.binary_path ?? a.binary_path ?? "");
+												setEnvKey("");
+												setEnvRef("");
 											}}
 										>
 											{t(locale, "configure")}
@@ -291,170 +292,68 @@ export function AgentsView() {
 				</div>
 			)}
 
-			<ModalDialog
-				open={configAgent !== null}
-				onOpenChange={(open) => {
-					if (!open) setConfigAgent(null);
+			<ConfigureAgentModal
+				locale={locale}
+				agent={configAgent}
+				binaryPath={binaryPath}
+				envKey={envKey}
+				envRef={envRef}
+				saving={updateConfigMutation.isPending}
+				onClose={() => {
+					setConfigAgent(null);
+					setEnvKey("");
+					setEnvRef("");
 				}}
-				icon={configAgent ? <AgentAdapterIcon adapterType={configAgent.adapter_type} /> : undefined}
-				title={`${t(locale, "configure")}: ${configAgent?.name ?? ""}`}
-			>
-				<div className="flex flex-col gap-3">
-					<div className="flex flex-col gap-1">
-						<div className="flex items-center justify-between">
-							<FieldLabel htmlFor="agent-bin">binary_path</FieldLabel>
-							{configAgent?.config?.binary_path && (
-								<button
-									type="button"
-									onClick={() => setBinaryPath("")}
-									className="cursor-pointer text-[13px] hover:underline"
-									style={{ color: "var(--vf-accent)" }}
-								>
-									{t(locale, "clear_override")}
-								</button>
-							)}
-						</div>
-						<TextInput
-							id="agent-bin"
-							value={binaryPath}
-							onChange={(e) => setBinaryPath(e.target.value)}
-							placeholder="/usr/local/bin/claude"
-							className="vf-mono"
-						/>
-					</div>
-					{configAgent?.config &&
-						Object.entries(configAgent.config).some(([k]) => k.startsWith("env:")) && (
-							<div className="flex flex-col gap-1 text-sm">
-								<FieldLabel>Configured env refs</FieldLabel>
-								<ul className="vf-mono flex flex-col gap-1">
-									{Object.entries(configAgent.config)
-										.filter(([k]) => k.startsWith("env:"))
-										.map(([k, v]) => (
-											<li
-												key={k}
-												className="vf-card flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px]"
-											>
-												<span className="truncate">
-													{k.slice(4)} = {v}
-												</span>
-												<ActionButton
-													size="sm"
-													variant="danger"
-													onClick={() => updateConfigMutation.mutate({ [k.slice(4)]: "" })}
-												>
-													{t(locale, "delete")}
-												</ActionButton>
-											</li>
-										))}
-								</ul>
-							</div>
-						)}
-					<div className="grid grid-cols-2 gap-2">
-						<div className="flex flex-col gap-1">
-							<FieldLabel htmlFor="agent-env-key">Env var name</FieldLabel>
-							<TextInput
-								id="agent-env-key"
-								value={envKey}
-								onChange={(e) => setEnvKey(e.target.value)}
-								placeholder="ANTHROPIC_API_KEY"
-								className="vf-mono"
-							/>
-						</div>
-						<div className="flex flex-col gap-1">
-							<FieldLabel htmlFor="agent-env-ref">Secret ref</FieldLabel>
-							<TextInput
-								id="agent-env-ref"
-								value={envRef}
-								onChange={(e) => setEnvRef(e.target.value)}
-								placeholder="env://ANTHROPIC_API_KEY"
-								className="vf-mono"
-							/>
-						</div>
-					</div>
-					<div className="flex justify-end gap-2 pt-2">
-						<ActionButton onClick={() => setConfigAgent(null)}>{t(locale, "cancel")}</ActionButton>
-						<ActionButton
-							variant="primary"
-							loading={updateConfigMutation.isPending}
-							onClick={() => {
-								updateConfigMutation.mutate(undefined, {
-									onSuccess: () => setConfigAgent(null),
-								});
-							}}
-						>
-							{t(locale, "save")}
-						</ActionButton>
-					</div>
-				</div>
-			</ModalDialog>
-
-			<ModalDialog
-				open={genericOpen}
-				onOpenChange={setGenericOpen}
-				icon={
-					<IconWell tone="accent" size="sm">
-						<Plus size={14} />
-					</IconWell>
+				onBinaryPathChange={setBinaryPath}
+				onEnvKeyChange={setEnvKey}
+				onEnvRefChange={setEnvRef}
+				onDeleteEnvRef={(agentId, envVar) =>
+					updateConfigMutation.mutate({
+						agentId,
+						binaryPath: binaryPath.trim(),
+						envRefs: { [envVar]: "" },
+					})
 				}
-				title={t(locale, "add_generic_agent")}
-			>
-				<div className="flex flex-col gap-3">
-					<div className="flex flex-col gap-1">
-						<FieldLabel htmlFor="gen-id">ID</FieldLabel>
-						<TextInput
-							id="gen-id"
-							value={genId}
-							onChange={(e) => setGenId(e.target.value)}
-							placeholder="my-cli-agent"
-							className="vf-mono"
-						/>
-					</div>
-					<div className="flex flex-col gap-1">
-						<FieldLabel htmlFor="gen-name">Name</FieldLabel>
-						<TextInput
-							id="gen-name"
-							value={genName}
-							onChange={(e) => setGenName(e.target.value)}
-							placeholder="My CLI Agent"
-						/>
-					</div>
-					<div className="flex flex-col gap-1">
-						<FieldLabel htmlFor="gen-bin">binary_path</FieldLabel>
-						<TextInput
-							id="gen-bin"
-							value={genBin}
-							onChange={(e) => setGenBin(e.target.value)}
-							placeholder="/usr/local/bin/my-agent"
-							className="vf-mono"
-						/>
-					</div>
-					<div className="flex flex-col gap-1">
-						<FieldLabel htmlFor="gen-args">{t(locale, "arg_template_label")}</FieldLabel>
-						<TextInput
-							id="gen-args"
-							value={genArgs}
-							onChange={(e) => setGenArgs(e.target.value)}
-							placeholder="{{prompt}}"
-							className="vf-mono"
-						/>
-					</div>
-					<label className="flex cursor-pointer items-center gap-2 text-sm">
-						<input type="checkbox" checked={genNet} onChange={(e) => setGenNet(e.target.checked)} />
-						<span>{t(locale, "network_required_label")}</span>
-					</label>
-					<div className="flex justify-end gap-2 pt-2">
-						<ActionButton onClick={() => setGenericOpen(false)}>{t(locale, "cancel")}</ActionButton>
-						<ActionButton
-							variant="primary"
-							loading={createGenericMutation.isPending}
-							disabled={!genId.trim() || !genName.trim() || !genBin.trim()}
-							onClick={() => createGenericMutation.mutate()}
-						>
-							{t(locale, "create")}
-						</ActionButton>
-					</div>
-				</div>
-			</ModalDialog>
+				onSave={() => {
+					if (!configAgent) return;
+					const envRefs: Record<string, string> = {};
+					if (envKey.trim()) {
+						envRefs[envKey.trim()] = envRef.trim();
+					}
+					updateConfigMutation.mutate(
+						{
+							agentId: configAgent.id,
+							binaryPath: binaryPath.trim(),
+							envRefs,
+						},
+						{
+							onSuccess: () => {
+								setConfigAgent(null);
+								setEnvKey("");
+								setEnvRef("");
+							},
+						},
+					);
+				}}
+			/>
+
+			<AddGenericAgentModal
+				locale={locale}
+				open={genericOpen}
+				genId={genId}
+				genName={genName}
+				genBin={genBin}
+				genArgs={genArgs}
+				genNet={genNet}
+				creating={createGenericMutation.isPending}
+				onOpenChange={setGenericOpen}
+				onGenIdChange={setGenId}
+				onGenNameChange={setGenName}
+				onGenBinChange={setGenBin}
+				onGenArgsChange={setGenArgs}
+				onGenNetChange={setGenNet}
+				onCreate={() => createGenericMutation.mutate()}
+			/>
 		</div>
 	);
 }

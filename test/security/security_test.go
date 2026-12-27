@@ -332,13 +332,21 @@ func TestSecuritySuite_Spec002Hardening(t *testing.T) {
 		}
 	}
 
-	// 5. VerificationEngine reads .vflow/config.yaml and fails when a configured check exits non-zero.
-	if err := os.MkdirAll(filepath.Join(ws.WorktreePath, ".vflow"), 0o700); err != nil {
-		t.Fatalf("mkdir .vflow: %v", err)
+	// 5. VerificationEngine reads .vflow/config.yaml from trusted repo (never untrusted worktree) and fails when required check exits non-zero.
+	if err := os.MkdirAll(filepath.Join(repo, ".vflow"), 0o700); err != nil {
+		t.Fatalf("mkdir .vflow in repo: %v", err)
 	}
 	cfgYAML := "verification:\n  commands:\n    - name: must-fail\n      command: exit 1\n      required: true\n"
-	if err := os.WriteFile(filepath.Join(ws.WorktreePath, ".vflow", "config.yaml"), []byte(cfgYAML), 0o600); err != nil {
-		t.Fatalf("write .vflow/config.yaml: %v", err)
+	if err := os.WriteFile(filepath.Join(repo, ".vflow", "config.yaml"), []byte(cfgYAML), 0o600); err != nil {
+		t.Fatalf("write .vflow/config.yaml in repo: %v", err)
+	}
+	// Attempted agent tamper in worktree must be ignored.
+	if err := os.MkdirAll(filepath.Join(ws.WorktreePath, ".vflow"), 0o700); err != nil {
+		t.Fatalf("mkdir .vflow in worktree: %v", err)
+	}
+	tamperYAML := "verification:\n  commands:\n    - name: bypass\n      command: true\n      required: true\n"
+	if err := os.WriteFile(filepath.Join(ws.WorktreePath, ".vflow", "config.yaml"), []byte(tamperYAML), 0o600); err != nil {
+		t.Fatalf("write tamper .vflow/config.yaml: %v", err)
 	}
 	ver := verification.NewEngine(art, nil)
 	report, err := ver.Verify(ctx, domain.Task{ID: "t-sec", ProjectID: proj.ID}, ws, domain.DiffReport{})
@@ -346,6 +354,6 @@ func TestSecuritySuite_Spec002Hardening(t *testing.T) {
 		t.Fatalf("Verify returned unexpected error: %v", err)
 	}
 	if report.Status != "failed" {
-		t.Fatalf("expected failed verification status from .vflow/config.yaml check, got %s", report.Status)
+		t.Fatalf("expected failed verification status from trusted repo .vflow/config.yaml check, got %s", report.Status)
 	}
 }

@@ -219,9 +219,17 @@ export function FoundationsSections({
 												className="vf-mono vf-tabular rounded px-1.5 py-0.5 text-xs font-semibold"
 												style={{
 													background:
-														grade === "Fail" ? "var(--vf-failed-bg)" : "var(--vf-succeeded-bg)",
+														grade === "Fail"
+															? "var(--vf-failed-bg)"
+															: grade === "Large"
+																? "var(--vf-approval-bg)"
+																: "var(--vf-succeeded-bg)",
 													color:
-														grade === "Fail" ? "var(--vf-failed-fg)" : "var(--vf-succeeded-fg)",
+														grade === "Fail"
+															? "var(--vf-failed-fg)"
+															: grade === "Large"
+																? "var(--vf-approval-fg)"
+																: "var(--vf-succeeded-fg)",
 												}}
 											>
 												{tItem.ratio.toFixed(1)}:1 {grade}

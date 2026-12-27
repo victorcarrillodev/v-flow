@@ -76,4 +76,7 @@ func TestRunAndExecutionTransitions(t *testing.T) {
 	if err := domain.CanTransitionExecution(domain.ExecutionSucceeded, domain.ExecutionRunning); !errors.Is(err, domain.ErrInvalidTransition) {
 		t.Fatalf("expected succeeded->running to fail, got %v", err)
 	}
+	if err := domain.CanTransitionTask(domain.TaskNeedsApproval, domain.TaskSucceeded); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("expected needs_approval->succeeded without verification to fail, got %v", err)
+	}
 }

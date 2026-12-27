@@ -209,6 +209,9 @@ const EN = {
 	wf_outgoing: "To",
 	wf_no_connections: "No connections yet",
 	wf_disconnect_edge: "Remove connection",
+	wf_toggle_palette: "Toggle nodes panel",
+	wf_toggle_inspector: "Toggle inspector",
+	wf_close_inspector: "Close inspector",
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -423,6 +426,9 @@ const ES: Record<I18nKey, string> = {
 	wf_outgoing: "Hacia",
 	wf_no_connections: "Sin conexiones aún",
 	wf_disconnect_edge: "Eliminar conexión",
+	wf_toggle_palette: "Mostrar u ocultar nodos",
+	wf_toggle_inspector: "Mostrar u ocultar inspector",
+	wf_close_inspector: "Cerrar inspector",
 };
 
 const DICTS: Record<Locale, Record<I18nKey, string>> = { en: EN, es: ES };

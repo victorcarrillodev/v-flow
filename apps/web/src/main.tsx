@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
 import "./index.css";
 import { apiClient, useAppStore } from "./store/appStore.js";
-import { bootstrapDaemonConnection } from "./store/daemonConnection.js";
+import { bootstrapDaemonConnection, isTauriRuntime } from "./store/daemonConnection.js";
 
 const queryClient = new QueryClient({
 	defaultOptions: {
@@ -24,7 +24,7 @@ const queryClient = new QueryClient({
 });
 
 async function mount(): Promise<void> {
-	const inTauri = typeof window !== "undefined" && "__TAURI__" in window;
+	const inTauri = isTauriRuntime();
 	const ok = await bootstrapDaemonConnection(apiClient);
 	if (inTauri && !ok) {
 		useAppStore.getState().setDaemonError("daemon_bootstrap_failed");

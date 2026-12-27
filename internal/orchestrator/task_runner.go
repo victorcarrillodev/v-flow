@@ -55,6 +55,13 @@ func (c *Controller) StartTask(taskID, agentOverride string, allowDirty bool) (d
 
 // ResumeTaskRun resumes a standalone task run paused on GateDirtyWorkingTree.
 func (c *Controller) ResumeTaskRun(taskID, runID string) error {
+	c.mu.Lock()
+	if _, active := c.runCancel[runID]; active {
+		c.mu.Unlock()
+		return fmt.Errorf("%w: run %s is already active", domain.ErrConflict, runID)
+	}
+	c.mu.Unlock()
+
 	task, err := c.db.GetTask(c.daemonCtx, taskID)
 	if err != nil {
 		return err
@@ -66,6 +73,9 @@ func (c *Controller) ResumeTaskRun(taskID, runID string) error {
 	run, err := c.db.GetRun(c.daemonCtx, runID)
 	if err != nil {
 		return err
+	}
+	if run.Status != domain.RunPending {
+		return fmt.Errorf("%w: run %s status is %s, expected pending", domain.ErrConflict, runID, run.Status)
 	}
 
 	now := time.Now().UTC()
@@ -84,7 +94,9 @@ func (c *Controller) launchTaskRun(proj domain.Project, task domain.Task, run do
 	runCtx, cancel := context.WithCancel(c.daemonCtx)
 	c.registerRunCancel(run.ID, cancel)
 
+	c.wg.Add(1)
 	go func() {
+		defer c.wg.Done()
 		defer func() {
 			cancel()
 			c.unregisterRunCancel(run.ID)
@@ -238,13 +250,18 @@ func (c *Controller) failTaskRun(task domain.Task, run domain.Run, cause error) 
 	}
 	run.Status = domain.RunFailed
 	taskStatus := domain.TaskFailed
+	evtType := "run.failed"
 	if errors.Is(cause, context.Canceled) {
 		run.Status = domain.RunCancelled
 		taskStatus = domain.TaskCancelled
+		evtType = "run.cancelled"
+		if current, gErr := c.db.GetRun(bgCtx, run.ID); gErr == nil && current.Status == domain.RunCancelled && current.ErrorMsg != "" {
+			errMsg = current.ErrorMsg
+		}
 	}
 	run.ErrorMsg = errMsg
 	run.CompletedAt = &done
 	_ = c.db.UpdateRun(bgCtx, run)
 	_ = c.db.UpdateTaskStatus(bgCtx, task.ID, taskStatus, run.AgentID, task.RetryCount)
-	c.engine.emit(bgCtx, domain.Execution{ID: task.ExecutionID, ProjectID: task.ProjectID}, task.ID, run.ID, "run.failed", map[string]string{"error": errMsg})
+	c.engine.emit(bgCtx, domain.Execution{ID: task.ExecutionID, ProjectID: task.ProjectID}, task.ID, run.ID, evtType, map[string]string{"error": errMsg})
 }

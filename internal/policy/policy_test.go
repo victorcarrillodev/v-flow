@@ -57,3 +57,22 @@ func TestPolicyEngine_FiveLayerPrecedenceAndSupervisedGates(t *testing.T) {
 		t.Fatalf("expected untrusted policy mutation to be rejected")
 	}
 }
+
+func TestPolicyEngine_FailClosedUnknownTrustAndAutoLimitedQuarantine(t *testing.T) {
+	eng := policy.NewEngine(domain.AutonomyAutoLimited)
+
+	dec := eng.Evaluate(policy.Request{
+		Action:      "use_capability",
+		TrustStatus: domain.TrustStatus("corrupt_status"),
+	})
+	if dec.Allowed || !dec.NeedsApproval || dec.GateType != domain.GateCapabilityQuarantine {
+		t.Fatalf("expected unknown TrustStatus to fail closed, got %+v", dec)
+	}
+
+	qDec := eng.Evaluate(policy.Request{
+		Action: "use_quarantined_capability",
+	})
+	if qDec.Allowed || !qDec.NeedsApproval || qDec.GateType != domain.GateCapabilityQuarantine {
+		t.Fatalf("expected use_quarantined_capability to require approval in auto_limited, got %+v", qDec)
+	}
+}

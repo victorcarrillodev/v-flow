@@ -3,6 +3,7 @@ package security_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -90,5 +91,23 @@ func TestRedactor_DeduplicatesRegisteredSecrets(t *testing.T) {
 	got := r.Redact("token=my-super-secret-value")
 	if got != "token=[REDACTED]" {
 		t.Fatalf("expected redacted token, got %q", got)
+	}
+}
+
+func TestSandbox_RejectsSymlinkParentEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	link := filepath.Join(root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	sb := security.NewWorktreeProcessSandbox(root)
+	_, err := sb.Run(context.Background(), security.SandboxRequest{
+		WorkDir: filepath.Join(link, "subdir"),
+		Binary:  "/bin/true",
+		Timeout: 5 * time.Second,
+	})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for symlink parent escape, got %v", err)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/victorcarrillodev/v-flow/internal/application"
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/storage"
@@ -74,7 +76,7 @@ func (p *Planner) PlanWithAgent(ctx context.Context, projectID, agentID, goal, w
 	}
 
 	handle, err := adapter.StartRun(ctx, domain.AgentRunRequest{
-		RunID:   "plan-run",
+		RunID:   "plan-" + uuid.NewString()[:8],
 		TaskID:  "plan-task",
 		WorkDir: workDir,
 		Prompt:  goal,
@@ -142,6 +144,12 @@ func (p *Planner) ApprovePlan(ctx context.Context, executionID, approvalID strin
 	}
 	if app.Status != domain.ApprovalApproved {
 		return fmt.Errorf("%w: plan approval %s is %s", domain.ErrApprovalRequired, approvalID, app.Status)
+	}
+	if app.GateType != domain.GatePlanApproval {
+		return fmt.Errorf("%w: approval %s gate_type is %s, expected plan_approval", domain.ErrApprovalRequired, approvalID, app.GateType)
+	}
+	if app.ExecutionID == "" || app.ExecutionID != executionID {
+		return fmt.Errorf("%w: approval %s belongs to a different execution", domain.ErrApprovalRequired, approvalID)
 	}
 	tasks, err := p.db.ListTasks(ctx, "", executionID)
 	if err != nil {

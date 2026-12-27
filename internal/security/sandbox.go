@@ -59,20 +59,34 @@ func (s *WorktreeProcessSandbox) Run(ctx context.Context, req SandboxRequest) (S
 	if cleanDir != s.allowedRoot && !strings.HasPrefix(cleanDir, prefix) {
 		return SandboxResult{}, fmt.Errorf("%w: sandbox workdir %q escapes root %q", domain.ErrValidation, req.WorkDir, s.allowedRoot)
 	}
-	// Resolve symlinks to prevent symlink-based escape outside allowedRoot.
+	// Resolve symlinks on the deepest existing ancestor before MkdirAll to prevent symlink escape.
 	resolvedRoot, rootErr := filepath.EvalSymlinks(s.allowedRoot)
-	if rootErr == nil {
-		if resolvedDir, dirErr := filepath.EvalSymlinks(cleanDir); dirErr == nil {
-			rPrefix := resolvedRoot + string(os.PathSeparator)
-			if resolvedDir != resolvedRoot && !strings.HasPrefix(resolvedDir, rPrefix) {
+	if rootErr != nil {
+		return SandboxResult{}, fmt.Errorf("%w: invalid sandbox root %q: %w", domain.ErrValidation, s.allowedRoot, rootErr)
+	}
+	rPrefix := resolvedRoot + string(os.PathSeparator)
+	ancestor := cleanDir
+	for {
+		if resolvedAncestor, err := filepath.EvalSymlinks(ancestor); err == nil {
+			if resolvedAncestor != resolvedRoot && !strings.HasPrefix(resolvedAncestor, rPrefix) {
 				return SandboxResult{}, fmt.Errorf("%w: sandbox workdir symlink %q escapes root %q", domain.ErrValidation, req.WorkDir, s.allowedRoot)
 			}
-			cleanDir = resolvedDir
+			break
 		}
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor {
+			return SandboxResult{}, fmt.Errorf("%w: sandbox workdir %q has no valid ancestor", domain.ErrValidation, req.WorkDir)
+		}
+		ancestor = parent
 	}
 	if err := os.MkdirAll(cleanDir, 0o700); err != nil {
 		return SandboxResult{}, fmt.Errorf("create sandbox workdir: %w", err)
 	}
+	resolvedDir, dirErr := filepath.EvalSymlinks(cleanDir)
+	if dirErr != nil || (resolvedDir != resolvedRoot && !strings.HasPrefix(resolvedDir, rPrefix)) {
+		return SandboxResult{}, fmt.Errorf("%w: sandbox workdir symlink %q escapes root %q", domain.ErrValidation, req.WorkDir, s.allowedRoot)
+	}
+	cleanDir = resolvedDir
 
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -85,6 +99,7 @@ func (s *WorktreeProcessSandbox) Run(ctx context.Context, req SandboxRequest) (S
 	cmd.Dir = cleanDir
 	cmd.Env = clibase.FilterEnv(os.Environ(), req.EnvAllowlist, req.ExtraEnv)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 3 * time.Second
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
 			return nil

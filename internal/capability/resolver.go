@@ -81,7 +81,7 @@ func (r *TaskCapabilityResolver) Resolve(candidates []domain.Capability, adapter
 		})
 		if !dec.Allowed {
 			reason := dec.Reason
-			if compat == CompatUnsupported {
+			if dec.Layer == policy.LayerAgent && compat == CompatUnsupported {
 				reason = compatReason
 			}
 			res.Excluded = append(res.Excluded, ExcludedCapability{Capability: c, Reason: reason})

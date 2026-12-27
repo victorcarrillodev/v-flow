@@ -41,12 +41,40 @@ func (s *FileArtifactStore) Save(_ context.Context, projectID, runID, name strin
 	if err != nil {
 		return "", "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
+	dir := filepath.Dir(fullPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", fmt.Errorf("create artifact dir: %w", err)
 	}
-	if err := os.WriteFile(fullPath, data, 0o600); err != nil {
-		return "", "", fmt.Errorf("write artifact %s: %w", relPath, err)
+	// Re-verify resolved directory after creation to block symlink races.
+	if _, err := s.safeJoin(relPath); err != nil {
+		return "", "", err
 	}
+	tmp, err := os.CreateTemp(dir, ".artifact.*")
+	if err != nil {
+		return "", "", fmt.Errorf("create temp artifact %s: %w", relPath, err)
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", "", fmt.Errorf("chmod temp artifact %s: %w", relPath, err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return "", "", fmt.Errorf("write temp artifact %s: %w", relPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", "", fmt.Errorf("close temp artifact %s: %w", relPath, err)
+	}
+	if err := os.Rename(tmpPath, fullPath); err != nil {
+		return "", "", fmt.Errorf("rename artifact %s: %w", relPath, err)
+	}
+	cleanupTmp = false
 
 	sum := sha256.Sum256(data)
 	return filepath.ToSlash(relPath), hex.EncodeToString(sum[:]), nil
@@ -57,6 +85,9 @@ func (s *FileArtifactStore) Read(_ context.Context, relPath string) ([]byte, err
 	fullPath, err := s.safeJoin(relPath)
 	if err != nil {
 		return nil, err
+	}
+	if info, lErr := os.Lstat(fullPath); lErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: artifact symlink rejected for %q", domain.ErrValidation, relPath)
 	}
 	data, err := os.ReadFile(fullPath) //nolint:gosec // Validated via safeJoin inside baseDir.
 	if err != nil {
@@ -70,10 +101,37 @@ func (s *FileArtifactStore) safeJoin(relPath string) (string, error) {
 		return "", fmt.Errorf("%w: invalid artifact path %q", domain.ErrValidation, relPath)
 	}
 	cleanBase := filepath.Clean(s.baseDir)
+	resolvedBase := cleanBase
+	if rb, err := filepath.EvalSymlinks(cleanBase); err == nil {
+		resolvedBase = rb
+	}
 	joined := filepath.Clean(filepath.Join(cleanBase, filepath.FromSlash(relPath)))
 	prefix := cleanBase + string(os.PathSeparator)
 	if !strings.HasPrefix(joined, prefix) {
 		return "", fmt.Errorf("%w: path traversal rejected for %q", domain.ErrValidation, relPath)
+	}
+	// Walk deepest existing ancestor and reject any symlink resolving outside resolvedBase.
+	probe := joined
+	for {
+		if info, lErr := os.Lstat(probe); lErr == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("%w: symlink rejected for %q", domain.ErrValidation, relPath)
+			}
+			resolvedProbe, rErr := filepath.EvalSymlinks(probe)
+			if rErr != nil {
+				return "", fmt.Errorf("%w: resolve artifact path %q: %w", domain.ErrValidation, relPath, rErr)
+			}
+			resPrefix := resolvedBase + string(os.PathSeparator)
+			if resolvedProbe != resolvedBase && !strings.HasPrefix(resolvedProbe, resPrefix) {
+				return "", fmt.Errorf("%w: symlink escape rejected for %q", domain.ErrValidation, relPath)
+			}
+			break
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe || parent == "." || len(parent) < len(cleanBase) {
+			break
+		}
+		probe = parent
 	}
 	return joined, nil
 }

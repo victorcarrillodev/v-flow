@@ -62,9 +62,25 @@ function ColorControl({
 					<span
 						className="vf-mono vf-tabular rounded px-1.5 py-0.5 text-[11.5px] font-semibold"
 						style={{
-							background: grade === "Fail" ? "var(--vf-failed-bg)" : "var(--vf-succeeded-bg)",
-							color: grade === "Fail" ? "var(--vf-failed-fg)" : "var(--vf-succeeded-fg)",
-							border: `1px solid ${grade === "Fail" ? "var(--vf-failed-border)" : "var(--vf-succeeded-border)"}`,
+							background:
+								grade === "Fail"
+									? "var(--vf-failed-bg)"
+									: grade === "Large"
+										? "var(--vf-approval-bg)"
+										: "var(--vf-succeeded-bg)",
+							color:
+								grade === "Fail"
+									? "var(--vf-failed-fg)"
+									: grade === "Large"
+										? "var(--vf-approval-fg)"
+										: "var(--vf-succeeded-fg)",
+							border: `1px solid ${
+								grade === "Fail"
+									? "var(--vf-failed-border)"
+									: grade === "Large"
+										? "var(--vf-approval-border)"
+										: "var(--vf-succeeded-border)"
+							}`,
 						}}
 					>
 						{ratio.toFixed(1)}:1 {grade}
@@ -111,7 +127,7 @@ export function TokenInspector({
 }) {
 	return (
 		<aside
-			className="flex w-full shrink-0 flex-col justify-between lg:sticky lg:top-[54px] lg:h-[calc(100vh-54px)] lg:w-[344px]"
+			className="flex w-full shrink-0 flex-col justify-between lg:sticky lg:top-[var(--vf-c-topbar-height)] lg:h-[calc(100vh-var(--vf-c-topbar-height))] lg:w-[344px]"
 			style={{
 				background: "var(--vf-surface)",
 				borderRight: "1px solid var(--vf-border)",

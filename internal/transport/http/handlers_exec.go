@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/transport/http/gen"
@@ -119,7 +120,10 @@ func (s *Server) CancelRun(ctx context.Context, req gen.CancelRunRequestObject) 
 	}
 	run, err := s.db.GetRun(ctx, req.Id)
 	if err != nil {
-		return gen.CancelRun404JSONResponse{ErrorResponseJSONResponse: errPayload("not_found", err.Error())}, nil
+		if errors.Is(err, domain.ErrNotFound) {
+			return gen.CancelRun404JSONResponse{ErrorResponseJSONResponse: errPayload("not_found", err.Error())}, nil
+		}
+		return nil, err
 	}
 	return gen.CancelRun200JSONResponse(toAPIRun(run)), nil
 }
@@ -223,17 +227,21 @@ func (s *Server) DecideApproval(ctx context.Context, req gen.DecideApprovalReque
 		}
 		return nil, err
 	}
-	if _, err := s.db.InsertAuditLog(ctx, domain.AuditLog{
-		ProjectID:      updated.ProjectID,
-		Actor:          actor,
-		Resource:       "approval:" + updated.ID,
-		Action:         "decide",
-		PolicyDecision: string(updated.Status),
-		ApprovalID:     updated.ID,
-		Result:         "ok",
-		Detail:         updated.DecisionNote,
-	}); err != nil {
-		s.logger.WarnContext(ctx, "failed to record approval audit log", "error", err)
+	if s.audit != nil {
+		if _, err := s.audit.Record(ctx, domain.AuditLog{
+			ProjectID:      updated.ProjectID,
+			Actor:          actor,
+			Resource:       "approval:" + updated.ID,
+			Action:         "decide",
+			PolicyDecision: string(updated.Status),
+			ApprovalID:     updated.ID,
+			Result:         "ok",
+			Detail:         updated.DecisionNote,
+		}); err != nil {
+			s.logger.WarnContext(ctx, "failed to record approval audit log", "error", err)
+		}
+	} else {
+		s.recordAudit(ctx, updated.ProjectID, actor, "approval:"+updated.ID, "decide", string(updated.Status), "ok", updated.DecisionNote)
 	}
 	if s.bus != nil {
 		_, _ = s.bus.Publish(ctx, domain.Event{
@@ -249,6 +257,7 @@ func (s *Server) DecideApproval(ctx context.Context, req gen.DecideApprovalReque
 	if s.hooks.OnDecide != nil {
 		if err := s.hooks.OnDecide(ctx, updated); err != nil {
 			s.logger.WarnContext(ctx, "approval callback failed", "approval_id", updated.ID, "error", err)
+			return nil, fmt.Errorf("apply approval decision: %w", err)
 		}
 	}
 	return gen.DecideApproval200JSONResponse(toAPIApproval(updated)), nil
@@ -256,8 +265,11 @@ func (s *Server) DecideApproval(ctx context.Context, req gen.DecideApprovalReque
 
 func (s *Server) ListAuditLogs(ctx context.Context, req gen.ListAuditLogsRequestObject) (gen.ListAuditLogsResponseObject, error) {
 	limit := 100
-	if req.Params.Limit != nil {
+	if req.Params.Limit != nil && *req.Params.Limit > 0 {
 		limit = *req.Params.Limit
+		if limit > 500 {
+			limit = 500
+		}
 	}
 	logs, err := s.db.ListAuditLogsFiltered(
 		ctx,

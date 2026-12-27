@@ -31,7 +31,7 @@ DANGEROUS_CMD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "Destructive rm -rf on root or .git is blocked",
-        re.compile(r"\brm\s+-[^\n]*r[^\n]*f[^\n]*\s+(?:/\s*$|/\.|\./\.git\b|\.git\b)"),
+        re.compile(r"\brm\s+(?:-[^\n]*(?:r[^\n]*f|f[^\n]*r)|(?:--recursive|--force)\s+(?:--force|--recursive))[^\n]*\s+(?:/\s*$|/\.|\./\.git\b|\.git\b)"),
     ),
 ]
 
@@ -52,7 +52,8 @@ def is_committed_migration(target_path: str) -> bool:
         return False
     p = Path(target_path)
     try:
-        rel = p.resolve().relative_to(ROOT.resolve()) if p.is_absolute() else Path(target_path)
+        resolved = p.resolve() if p.is_absolute() else (ROOT / p).resolve()
+        rel = resolved.relative_to(ROOT.resolve())
     except ValueError:
         return False
     if not rel.parts or rel.parts[0] != "migrations" or rel.suffix != ".sql":
@@ -88,7 +89,16 @@ def evaluate(agent: str, payload: dict[str, Any]) -> str | None:
             if pattern.search(cmd):
                 return reason
 
-    if lower_name in {"edit_file", "write_file", "edit", "write", "multiedit"}:
+    if lower_name in {
+        "edit_file",
+        "write_file",
+        "edit",
+        "write",
+        "multiedit",
+        "replace_file_content",
+        "multi_replace_file_content",
+        "write_to_file",
+    }:
         path = str(args.get("Path") or args.get("file_path") or args.get("path") or "")
         if is_committed_migration(path):
             return f"Constitution E4 violation: cannot modify committed migration '{path}'. Create a new migration instead."

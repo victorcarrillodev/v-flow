@@ -175,13 +175,15 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 			errMsg = e.redactor.Redact(errMsg)
 		}
 		run.Status = domain.RunFailed
+		taskStatus := domain.TaskFailed
 		if errors.Is(err, context.Canceled) {
 			run.Status = domain.RunCancelled
+			taskStatus = domain.TaskCancelled
 		}
 		run.ErrorMsg = errMsg
 		run.CompletedAt = &done
 		_ = e.db.UpdateRun(bgCtx, run)
-		_ = e.db.UpdateTaskStatus(bgCtx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
+		_ = e.db.UpdateTaskStatus(bgCtx, task.ID, taskStatus, agentID, task.RetryCount)
 		return false, err
 	}
 
@@ -191,12 +193,15 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 	}
 	var diff domain.DiffReport
 	if e.workspace != nil && ws.WorktreePath != "" {
-		if captured, cErr := e.workspace.CaptureDiff(ctx, ws); cErr == nil {
+		if captured, cErr := e.workspace.CaptureDiff(runCtx, ws); cErr == nil {
 			diff = captured
 			if diff.ArtifactSHA != "" {
 				run.DiffArtifactSHA = diff.ArtifactSHA
 			}
 		}
+	}
+	if err := runCtx.Err(); err != nil {
+		return false, err
 	}
 	// Constitution P4: stay in verifying until VerificationEngine completes.
 	run.Status = domain.RunVerifying
@@ -225,7 +230,7 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 
 	if !hasVerifyNode {
 		if e.verifier != nil {
-			rep, vErr := e.verifier.Verify(ctx, task, ws, diff)
+			rep, vErr := e.verifier.Verify(runCtx, task, ws, diff)
 			if vErr != nil {
 				return false, vErr
 			}
@@ -243,6 +248,9 @@ func (e *WorkflowEngine) execAgentNode(ctx context.Context, st *execState, node 
 				_ = e.db.UpdateTaskStatus(ctx, task.ID, domain.TaskFailed, agentID, task.RetryCount)
 				return false, fmt.Errorf("%w: verification failed (%s)", domain.ErrValidation, rep.Summary)
 			}
+		}
+		if err := runCtx.Err(); err != nil {
+			return false, err
 		}
 		done := time.Now().UTC()
 		run.Status = domain.RunSucceeded

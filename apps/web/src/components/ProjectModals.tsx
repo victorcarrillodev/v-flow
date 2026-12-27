@@ -63,10 +63,11 @@ export function DirectoryExplorerModal({
 					<ActionButton
 						variant="primary"
 						size="sm"
+						disabled={!dirData?.current_path || isLoading}
 						onClick={() => {
 							const chosen = dirData?.current_path;
 							if (chosen) {
-								const parts = chosen.split("/").filter(Boolean);
+								const parts = chosen.split(/[/\\]/).filter(Boolean);
 								onSelectFolder(chosen, parts[parts.length - 1]);
 							}
 							onOpenChange(false);
@@ -85,34 +86,47 @@ export function DirectoryExplorerModal({
 						className="max-h-64 overflow-auto rounded-md"
 						style={{ border: "1px solid var(--vf-border)" }}
 					>
-						{(dirData?.entries ?? []).map((entry) => (
+						{(dirData?.entries ?? []).length === 0 ? (
 							<li
-								key={entry.path}
-								className="flex items-center justify-between gap-2 px-3 py-2"
-								style={{ borderBottom: "1px solid var(--vf-border-subtle)" }}
+								className="px-3 py-4 text-center text-xs"
+								style={{ color: "var(--vf-text-muted)" }}
 							>
-								<button
-									type="button"
-									onClick={() => onBrowsePathChange(entry.path)}
-									className="vf-mono flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left hover:opacity-80"
-								>
-									<FolderOpen size={14} aria-hidden="true" style={{ color: "var(--vf-accent)" }} />
-									<span className="truncate">{entry.name}</span>
-									{entry.is_git_repo && (
-										<StatusBadge status="succeeded" label={t(locale, "git_repo_badge")} />
-									)}
-								</button>
-								<ActionButton
-									size="sm"
-									onClick={() => {
-										onSelectFolder(entry.path, entry.name);
-										onOpenChange(false);
-									}}
-								>
-									{t(locale, "confirm")}
-								</ActionButton>
+								{t(locale, "empty")}
 							</li>
-						))}
+						) : (
+							(dirData?.entries ?? []).map((entry) => (
+								<li
+									key={entry.path}
+									className="flex items-center justify-between gap-2 px-3 py-2"
+									style={{ borderBottom: "1px solid var(--vf-border-subtle)" }}
+								>
+									<button
+										type="button"
+										onClick={() => onBrowsePathChange(entry.path)}
+										className="vf-mono flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left hover:opacity-80"
+									>
+										<FolderOpen
+											size={14}
+											aria-hidden="true"
+											style={{ color: "var(--vf-accent)" }}
+										/>
+										<span className="truncate">{entry.name}</span>
+										{entry.is_git_repo && (
+											<StatusBadge status="succeeded" label={t(locale, "git_repo_badge")} />
+										)}
+									</button>
+									<ActionButton
+										size="sm"
+										onClick={() => {
+											onSelectFolder(entry.path, entry.name);
+											onOpenChange(false);
+										}}
+									>
+										{t(locale, "confirm")}
+									</ActionButton>
+								</li>
+							))
+						)}
 					</ul>
 				)}
 			</div>
@@ -124,6 +138,7 @@ interface DeleteProjectModalProps {
 	open: boolean;
 	onClose: () => void;
 	locale: Locale;
+	projectName?: string;
 	loading: boolean;
 	onConfirm: () => void;
 }
@@ -132,6 +147,7 @@ export function DeleteProjectModal({
 	open,
 	onClose,
 	locale,
+	projectName,
 	loading,
 	onConfirm,
 }: DeleteProjectModalProps) {
@@ -141,10 +157,14 @@ export function DeleteProjectModal({
 			onOpenChange={(next) => {
 				if (!next) onClose();
 			}}
-			title={t(locale, "delete")}
+			title={projectName ? `${t(locale, "delete")}: ${projectName}` : t(locale, "delete")}
 			icon={<Trash2 size={15} />}
 			tone="failed"
-			description="This removes the project registration from SQLite without deleting files on disk."
+			description={
+				locale === "es"
+					? "Esto elimina el registro del proyecto de SQLite sin borrar archivos en disco."
+					: "This removes the project registration from SQLite without deleting files on disk."
+			}
 		>
 			<div className="flex justify-end gap-2">
 				<ActionButton onClick={onClose}>{t(locale, "cancel")}</ActionButton>

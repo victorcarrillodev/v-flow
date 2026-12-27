@@ -18,16 +18,28 @@ type Paths struct {
 // Environment overrides VFLOW_CONFIG_DIR and VFLOW_DATA_DIR take precedence
 // over XDG_CONFIG_HOME / XDG_DATA_HOME (useful for isolated tests and scripts).
 func ResolvePaths() (Paths, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Paths{}, fmt.Errorf("resolve user home dir: %w", err)
+	var home string
+	resolveHome := func() (string, error) {
+		if home != "" {
+			return home, nil
+		}
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve user home dir: %w", err)
+		}
+		home = h
+		return home, nil
 	}
 
 	configDir := os.Getenv("VFLOW_CONFIG_DIR")
 	if configDir == "" {
 		xdgConfig := os.Getenv("XDG_CONFIG_HOME")
 		if xdgConfig == "" {
-			xdgConfig = filepath.Join(home, ".config")
+			h, err := resolveHome()
+			if err != nil {
+				return Paths{}, err
+			}
+			xdgConfig = filepath.Join(h, ".config")
 		}
 		configDir = filepath.Join(xdgConfig, appDirName)
 	}
@@ -36,7 +48,11 @@ func ResolvePaths() (Paths, error) {
 	if dataDir == "" {
 		xdgData := os.Getenv("XDG_DATA_HOME")
 		if xdgData == "" {
-			xdgData = filepath.Join(home, ".local", "share")
+			h, err := resolveHome()
+			if err != nil {
+				return Paths{}, err
+			}
+			xdgData = filepath.Join(h, ".local", "share")
 		}
 		dataDir = filepath.Join(xdgData, appDirName)
 	}

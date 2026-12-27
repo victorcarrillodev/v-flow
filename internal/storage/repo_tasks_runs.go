@@ -19,7 +19,11 @@ func (d *DB) CreateTask(ctx context.Context, t domain.Task) (domain.Task, error)
 		t.ID = uuid.NewString()
 	}
 	if t.Key == "" {
-		t.Key = t.ID[:8]
+		if len(t.ID) > 8 {
+			t.Key = t.ID[:8]
+		} else {
+			t.Key = t.ID
+		}
 	}
 	if t.Status == "" {
 		t.Status = domain.TaskDraft
@@ -260,4 +264,19 @@ func runFromRow(r sqlcgen.Run) domain.Run {
 		CreatedAt:       parseTime(r.CreatedAt),
 		UpdatedAt:       parseTime(r.UpdatedAt),
 	}
+}
+
+// UpdateRunDiffSHA updates only diff_artifact_sha and updated_at without clobbering status or metrics.
+func (d *DB) UpdateRunDiffSHA(ctx context.Context, runID, sha string) error {
+	if runID == "" || sha == "" {
+		return nil
+	}
+	_, err := d.SQL.ExecContext(
+		ctx,
+		`UPDATE runs SET diff_artifact_sha = ?, updated_at = ? WHERE id = ?`,
+		sha,
+		formatTime(time.Now().UTC()),
+		runID,
+	)
+	return err
 }

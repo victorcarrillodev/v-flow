@@ -307,10 +307,14 @@ def check_rust_tauri_stack() -> CheckResult:
     if not cargo_toml.exists():
         return CheckResult("tauri-cargo-check", "SKIP", 0, "Tauri Cargo.toml not present yet")
     t0 = time.monotonic()
-    rc, out = run_cmd(
-        ["cargo", "check", "--features", "custom-protocol", "--manifest-path", str(cargo_toml)],
-        timeout=180,
-    )
+    has_dist = (ROOT / "apps" / "web" / "dist" / "index.html").exists()
+    check_cmd = ["cargo", "check", "--manifest-path", str(cargo_toml)]
+    if has_dist:
+        check_cmd = ["cargo", "check", "--features", "custom-protocol", "--manifest-path", str(cargo_toml)]
+    rc, out = run_cmd(check_cmd, timeout=180)
+    if rc == 0:
+        rc, test_out = run_cmd(["cargo", "test", "--manifest-path", str(cargo_toml)], timeout=180)
+        out = out + "\n" + test_out
     ms = int((time.monotonic() - t0) * 1000)
     return CheckResult("tauri-cargo-check", "PASS" if rc == 0 else "FAIL", ms, tail_output(out) if rc else "OK")
 

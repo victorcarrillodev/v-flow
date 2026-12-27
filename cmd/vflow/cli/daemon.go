@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -77,6 +80,7 @@ func newDaemonCommand(version string) *cobra.Command {
 			wm := workspace.NewManager(paths.WorktreesDir(), db, artifacts)
 			wm.SetRedactor(redactor)
 			capReg := capability.NewRegistry(db, bus)
+			capReg.SetAuditService(auditSvc)
 			verifier := verification.NewEngine(artifacts, nil)
 			verifier.SetSecurity(sandbox, redactor)
 
@@ -98,7 +102,9 @@ func newDaemonCommand(version string) *cobra.Command {
 					if ea.AdapterType == "generic-cli" && ea.Config["binary_path"] != "" {
 						var tmpl []string
 						if raw := ea.Config["arg_template"]; raw != "" {
-							tmpl = strings.Split(raw, "\n")
+							if err := json.Unmarshal([]byte(raw), &tmpl); err != nil {
+								tmpl = strings.Split(raw, "\n")
+							}
 						}
 						registry.Register(cliagent.NewGenericWithName(ea.ID, ea.Name, ea.Config["binary_path"], tmpl, ea.NetworkRequired))
 					}
@@ -127,6 +133,7 @@ func newDaemonCommand(version string) *cobra.Command {
 				Token:    token,
 				DB:       db,
 				Bus:      bus,
+				Audit:    auditSvc,
 				Redactor: redactor,
 				Logger:   logger,
 				Hooks:    buildServerHooks(db, bus, registry, wm, capReg, verifier, controller, planner, recovery, auditSvc),
@@ -140,7 +147,11 @@ func newDaemonCommand(version string) *cobra.Command {
 				"db", paths.DBPath(),
 				"token_file", paths.AuthTokenPath(),
 			)
-			return srv.ListenAndServe(ctx)
+			srvErr := srv.ListenAndServe(ctx)
+			shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer shutCancel()
+			_ = controller.Wait(shutCtx)
+			return srvErr
 		},
 	}
 

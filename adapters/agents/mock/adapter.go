@@ -47,7 +47,8 @@ func (a *Adapter) Detect(_ context.Context) (domain.DetectResult, error) {
 
 func (a *Adapter) ValidateConfig(cfg map[string]string) error {
 	if raw, ok := cfg["delay_ms"]; ok && raw != "" {
-		if _, err := strconv.Atoi(raw); err != nil {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms < 0 {
 			return fmt.Errorf("%w: invalid delay_ms %q", domain.ErrValidation, raw)
 		}
 	}
@@ -99,16 +100,26 @@ func (h *mockHandle) Wait() (domain.AgentRunResult, error) {
 	return h.result, h.err
 }
 
-func (h *mockHandle) Cancel(_ context.Context) error {
+func (h *mockHandle) Cancel(ctx context.Context) error {
 	h.stopOnce.Do(h.cancel)
-	<-h.done
-	return nil
+	select {
+	case <-h.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (h *mockHandle) run(ctx context.Context, req domain.AgentRunRequest) {
 	defer close(h.done)
 	defer close(h.events)
 	defer h.cancel()
+
+	if err := ctx.Err(); err != nil {
+		h.result = domain.AgentRunResult{ExitCode: -1, Summary: "cancelled"}
+		h.err = err
+		return
+	}
 
 	h.emit(ctx, domain.AgentEvent{Type: "progress", Message: "mock run started"})
 
@@ -171,13 +182,26 @@ func (h *mockHandle) run(ctx context.Context, req domain.AgentRunRequest) {
 
 	// Write files into isolated worktree if specified.
 	if rawFiles := req.Metadata["write_files"]; rawFiles != "" && req.WorkDir != "" {
+		if err := ctx.Err(); err != nil {
+			h.result = domain.AgentRunResult{ExitCode: -1, Summary: "cancelled"}
+			h.err = err
+			return
+		}
 		var files map[string]string
 		if err := json.Unmarshal([]byte(rawFiles), &files); err == nil {
+			cleanWorkDir := filepath.Clean(req.WorkDir)
 			for rel, content := range files {
-				if strings.Contains(rel, "..") || filepath.IsAbs(rel) {
+				if filepath.IsAbs(rel) {
 					continue
 				}
-				target := filepath.Join(req.WorkDir, filepath.FromSlash(rel))
+				cleanRel := filepath.Clean(filepath.FromSlash(rel))
+				if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(os.PathSeparator)) {
+					continue
+				}
+				target := filepath.Join(cleanWorkDir, cleanRel)
+				if target != cleanWorkDir && !strings.HasPrefix(target, cleanWorkDir+string(os.PathSeparator)) {
+					continue
+				}
 				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 					h.result = domain.AgentRunResult{ExitCode: 1}
 					h.err = fmt.Errorf("mock mkdir %s: %w", rel, err)

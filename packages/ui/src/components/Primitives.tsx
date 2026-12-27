@@ -38,6 +38,7 @@ export function Panel({
 	actions,
 	children,
 	className,
+	bodyClassName,
 	noPadding = false,
 }: {
 	title?: string;
@@ -48,6 +49,7 @@ export function Panel({
 	actions?: ReactNode;
 	children: ReactNode;
 	className?: string;
+	bodyClassName?: string;
 	noPadding?: boolean;
 }) {
 	return (
@@ -82,7 +84,7 @@ export function Panel({
 					{actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
 				</header>
 			)}
-			<div className={noPadding ? "" : "p-4"}>{children}</div>
+			<div className={cn(noPadding ? "" : "p-4", bodyClassName)}>{children}</div>
 		</section>
 	);
 }

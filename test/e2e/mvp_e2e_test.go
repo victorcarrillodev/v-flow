@@ -118,6 +118,12 @@ func TestMVP_FullOfflineE2EAndRealCrashRecovery(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatalf("start daemon: %v", err)
 		}
+		t.Cleanup(func() {
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			_ = cmd.Wait()
+		})
 		waitHealthy(t, addr)
 		return cmd
 	}
@@ -253,13 +259,14 @@ edges:
 	if wsResp != nil && wsResp.Body != nil {
 		_ = wsResp.Body.Close()
 	}
+	if wsErr != nil {
+		t.Fatalf("websocket dial failed: %v", wsErr)
+	}
 	var ex domain.Execution
 	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/run", map[string]any{}, &ex); err != nil {
 		t.Fatalf("run workflow: %v", err)
 	}
-	if wsErr == nil {
-		_ = wsConn.Close(websocket.StatusGoingAway, "client closed mid-run")
-	}
+	_ = wsConn.Close(websocket.StatusGoingAway, "client closed mid-run")
 	wsCancel()
 
 	// Must pause cleanly at approval gate n9 (no backdoor!).
@@ -290,7 +297,7 @@ edges:
 	}
 
 	// AC-12: Real SIGKILL crash & restart recovery.
-	_ = daemon1.Process.Signal(syscall.SIGTERM)
+	_ = daemon1.Process.Kill()
 	_, _ = daemon1.Process.Wait()
 
 	db, err := storage.Open(ctx, filepath.Join(dataDir, "vflow.db"))

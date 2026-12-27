@@ -1,11 +1,7 @@
+export { AnsiLogConsole, parseAnsiLine } from "./components/AnsiLogConsole.js";
 export { VFlowBrandMark } from "./components/BrandMark.js";
 export { type CommandItem, CommandPalette } from "./components/CommandPalette.js";
-export {
-	AnsiLogConsole,
-	type DiffFileEntry,
-	DiffViewer,
-	parseAnsiLine,
-} from "./components/DiffAndConsole.js";
+export { type DiffFileEntry, DiffViewer } from "./components/DiffViewer.js";
 export { FieldLabel, SelectInput, TextArea, TextInput } from "./components/FormControls.js";
 export {
 	AgentAdapterIcon,

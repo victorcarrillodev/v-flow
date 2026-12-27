@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/victorcarrillodev/v-flow/adapters/agents/clibase"
@@ -73,14 +74,18 @@ func resolveBinary(bin string) (string, error) {
 		return "", fmt.Errorf("empty binary name")
 	}
 	if strings.ContainsRune(bin, filepath.Separator) {
-		info, err := os.Stat(bin)
+		absBin, absErr := filepath.Abs(bin)
+		if absErr != nil {
+			return "", absErr
+		}
+		info, err := os.Stat(absBin)
 		if err != nil {
 			return "", err
 		}
 		if info.IsDir() || info.Mode()&0o111 == 0 {
-			return "", fmt.Errorf("%q is not executable", bin)
+			return "", fmt.Errorf("%q is not executable", absBin)
 		}
-		return bin, nil
+		return absBin, nil
 	}
 	if path, err := exec.LookPath(bin); err == nil {
 		return path, nil
@@ -133,7 +138,17 @@ func (a *Adapter) Detect(ctx context.Context) (domain.DetectResult, error) {
 	}
 	vCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(vCtx, path, vArgs...).CombinedOutput()
+	cmd := exec.CommandContext(vCtx, path, vArgs...)
+	cmd.Env = clibase.FilterEnv(os.Environ(), nil, nil)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 1 * time.Second
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	out, err := cmd.CombinedOutput()
 	first := firstNonEmptyLine(string(out))
 	if err != nil {
 		detail := first
@@ -406,10 +421,9 @@ func NewGenericWithName(id, name, binaryPath string, argTemplate []string, netwo
 				return []string{req.Prompt}
 			}
 			out := make([]string, len(argTemplate))
+			replacer := strings.NewReplacer("{{prompt}}", req.Prompt, "{{workdir}}", req.WorkDir)
 			for i, a := range argTemplate {
-				a = strings.ReplaceAll(a, "{{prompt}}", req.Prompt)
-				a = strings.ReplaceAll(a, "{{workdir}}", req.WorkDir)
-				out[i] = a
+				out[i] = replacer.Replace(a)
 			}
 			return out
 		},

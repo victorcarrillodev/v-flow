@@ -35,6 +35,10 @@ export function SettingsAuditView() {
 	);
 
 	const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => apiClient.listProjects() });
+	const effectivePolicyTargetId =
+		policyScope === "project"
+			? policyTargetId || selectedProjectId || projectsQ.data?.[0]?.id || ""
+			: "";
 	const auditProjectId = auditAllProjects ? undefined : selectedProjectId || undefined;
 	const logsQ = useQuery({
 		queryKey: ["audit", auditProjectId, actorFilter, actionFilter, runFilter],
@@ -57,8 +61,7 @@ export function SettingsAuditView() {
 				name: policyName.trim(),
 				scope: policyScope,
 				autonomy_mode: autonomyMode,
-				target_id:
-					policyScope === "project" ? policyTargetId || selectedProjectId || undefined : undefined,
+				target_id: effectivePolicyTargetId || undefined,
 			}),
 		onSuccess: () => {
 			toast.success(t(locale, "policy_saved"));
@@ -175,7 +178,7 @@ export function SettingsAuditView() {
 								<FieldLabel htmlFor="pol-project">{t(locale, "active_project")}</FieldLabel>
 								<SelectInput
 									id="pol-project"
-									value={policyTargetId || selectedProjectId || projectsQ.data?.[0]?.id || ""}
+									value={effectivePolicyTargetId}
 									onChange={(e) => setPolicyTargetId(e.target.value)}
 									className="vf-mono"
 								>

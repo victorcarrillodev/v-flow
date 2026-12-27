@@ -20,8 +20,9 @@ type Bus struct {
 	store    Store
 	redactor domain.SecretRedactor
 
-	mu   sync.RWMutex
-	subs map[*subscriber]struct{}
+	pubMu sync.Mutex
+	mu    sync.RWMutex
+	subs  map[*subscriber]struct{}
 }
 
 // NewBus creates a persistent EventBus backed by store.
@@ -42,6 +43,9 @@ func (b *Bus) Publish(ctx context.Context, evt domain.Event) (domain.Event, erro
 		}
 		evt.Payload = redacted
 	}
+
+	b.pubMu.Lock()
+	defer b.pubMu.Unlock()
 
 	persisted, err := b.store.InsertEvent(ctx, evt)
 	if err != nil {

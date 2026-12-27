@@ -172,4 +172,23 @@ describe("VFlowClient", () => {
 		expect(app.gate_type).toBe("integration");
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
+
+	it("throws VFlowApiError invalid_json when 200 response body is not JSON", async () => {
+		const fetchMock = vi.fn(
+			async () =>
+				new Response("<html>not json</html>", {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				}),
+		);
+		const client = new VFlowClient({
+			baseUrl: "http://127.0.0.1:47890",
+			token: "tok",
+			fetchImpl: fetchMock,
+		});
+		await expect(client.listProjects()).rejects.toMatchObject({
+			status: 200,
+			code: "invalid_json",
+		});
+	});
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
@@ -121,5 +122,32 @@ func TestArtifactStore_RoundTripAndTraversalGuard(t *testing.T) {
 	}
 	if _, err := store.Read(ctx, "../../etc/passwd"); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("expected ErrValidation for traversal Read, got %v", err)
+	}
+}
+
+func TestStorageOpen_ConcurrentMigrationRaceFree(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			dbPath := filepath.Join(tmp, string(rune('a'+idx))+".db")
+			db, err := storage.Open(ctx, dbPath)
+			if err != nil {
+				errs <- err
+				return
+			}
+			_ = db.Close()
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent storage.Open failed: %v", err)
+		}
 	}
 }

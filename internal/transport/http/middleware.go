@@ -85,6 +85,11 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
+		// Bound HTTP request body size (4 MiB) for non-WebSocket routes.
+		if r.Body != nil && r.URL.Path != "/api/v1/events/ws" {
+			r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+		}
+
 		next.ServeHTTP(w, r)
 	})
 }

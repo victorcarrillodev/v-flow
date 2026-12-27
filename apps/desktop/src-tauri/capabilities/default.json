@@ -3,5 +3,5 @@
 	"identifier": "default",
 	"description": "Minimal permissions for V-Flow Desktop shell (folder picker + window controls)",
 	"windows": ["main"],
-	"permissions": ["core:default", "dialog:allow-open"]
+	"permissions": ["core:default"]
 }

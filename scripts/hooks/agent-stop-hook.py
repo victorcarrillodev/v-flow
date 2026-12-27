@@ -57,13 +57,19 @@ def save_retries(retries: dict[str, int]) -> None:
 
 
 def run_verification() -> tuple[int, dict[str, Any]]:
-    proc = subprocess.run(
-        [sys.executable, str(VERIFY_SCRIPT), "--json"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        timeout=240,
-    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+    except subprocess.TimeoutExpired:
+        return 1, {
+            "status": "REJECTED",
+            "errors": [{"check": "verify-task", "detail": "Verification timed out after 240s"}],
+        }
     try:
         report = json.loads(proc.stdout)
     except json.JSONDecodeError:

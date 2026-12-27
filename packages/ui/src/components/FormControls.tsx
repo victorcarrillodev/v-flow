@@ -16,9 +16,10 @@ export function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: 
 
 export function TextInput({
 	className,
+	inputClassName,
 	leadingIcon,
 	...props
-}: InputHTMLAttributes<HTMLInputElement> & { leadingIcon?: ReactNode }) {
+}: InputHTMLAttributes<HTMLInputElement> & { leadingIcon?: ReactNode; inputClassName?: string }) {
 	if (leadingIcon) {
 		return (
 			<div className={cn("relative flex items-center", className)}>
@@ -29,7 +30,10 @@ export function TextInput({
 				>
 					{leadingIcon}
 				</span>
-				<input {...props} className="vf-input w-full py-2 pr-3 pl-9 text-[15px]" />
+				<input
+					{...props}
+					className={cn("vf-input w-full py-2 pr-3 pl-9 text-[15px]", inputClassName)}
+				/>
 			</div>
 		);
 	}
@@ -46,7 +50,7 @@ export function SelectInput({
 	...props
 }: SelectHTMLAttributes<HTMLSelectElement>) {
 	return (
-		<select {...props} className={cn("vf-select px-3 py-2 text-[15px]", className)}>
+		<select {...props} className={cn("vf-select py-2 pr-8 pl-3 text-[15px]", className)}>
 			{children}
 		</select>
 	);

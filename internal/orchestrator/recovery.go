@@ -46,6 +46,11 @@ func (r *RecoveryService) RecoverInterruptedRuns(ctx context.Context) (int, erro
 		if taskErr == nil {
 			_ = r.db.UpdateTaskStatus(ctx, task.ID, domain.TaskNeedsApproval, task.AssignedAgentID, task.RetryCount)
 		}
+		if run.ExecutionID != "" {
+			if ex, exErr := r.db.GetExecution(ctx, run.ExecutionID); exErr == nil && ex.Status == domain.ExecutionRunning {
+				_ = r.db.UpdateExecutionStatus(ctx, ex.ID, domain.ExecutionFailed, "daemon restarted while execution was active", ex.StartedAt, &now)
+			}
+		}
 
 		payload := map[string]string{
 			"run_id":          run.ID,
@@ -118,15 +123,11 @@ func (r *RecoveryService) RecoverInterruptedRuns(ctx context.Context) (int, erro
 	return recovered, nil
 }
 
-// ResolveInterruptedRun applies an explicit human decision to a crash-recovery approval.
-// Supported actions: "retry", "inspect_and_integrate", "discard".
-func (r *RecoveryService) ResolveInterruptedRun(ctx context.Context, approvalID, action, actor string) error {
-	app, err := r.db.GetApproval(ctx, approvalID)
-	if err != nil {
-		return err
-	}
+// ApplyInterruptedRunResolution executes the side effects of an already-decided
+// crash-recovery approval without overwriting the approval row itself.
+func (r *RecoveryService) ApplyInterruptedRunResolution(ctx context.Context, app domain.Approval, action, actor string) error {
 	if app.GateType != domain.GateDaemonCrashRecovery {
-		return fmt.Errorf("%w: approval %s is %s, not daemon_crash_recovery", domain.ErrValidation, approvalID, app.GateType)
+		return fmt.Errorf("%w: approval %s is %s, not daemon_crash_recovery", domain.ErrValidation, app.ID, app.GateType)
 	}
 	if actor == "" {
 		actor = "user:local"
@@ -177,17 +178,36 @@ func (r *RecoveryService) ResolveInterruptedRun(ctx context.Context, approvalID,
 		return fmt.Errorf("%w: unsupported recovery action %q", domain.ErrValidation, action)
 	}
 
-	if _, err := r.db.DecideApproval(ctx, approvalID, status, actor, "resolved crash recovery: "+action, action); err != nil {
-		return err
-	}
 	_, _ = r.db.InsertAuditLog(ctx, domain.AuditLog{
 		ProjectID:      app.ProjectID,
 		Actor:          actor,
 		Resource:       "run:" + app.RunID,
 		Action:         "crash_recovery_" + action,
 		PolicyDecision: string(status),
-		ApprovalID:     approvalID,
+		ApprovalID:     app.ID,
 		Result:         auditResult,
 	})
 	return nil
+}
+
+// ResolveInterruptedRun applies an explicit human decision to a pending crash-recovery approval.
+// Supported actions: "retry", "inspect_and_integrate", "discard".
+func (r *RecoveryService) ResolveInterruptedRun(ctx context.Context, approvalID, action, actor string) error {
+	if actor == "" {
+		actor = "user:local"
+	}
+	var status domain.ApprovalStatus
+	switch action {
+	case "retry", "inspect_and_integrate":
+		status = domain.ApprovalApproved
+	case "discard":
+		status = domain.ApprovalRejected
+	default:
+		return fmt.Errorf("%w: unsupported recovery action %q", domain.ErrValidation, action)
+	}
+	decided, err := r.db.DecidePendingApproval(ctx, approvalID, status, actor, "resolved crash recovery: "+action, action)
+	if err != nil {
+		return err
+	}
+	return r.ApplyInterruptedRunResolution(ctx, decided, action, actor)
 }

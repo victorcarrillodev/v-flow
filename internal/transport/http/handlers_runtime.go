@@ -13,6 +13,7 @@ import (
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
 	"github.com/victorcarrillodev/v-flow/internal/transport/http/gen"
+	"github.com/victorcarrillodev/v-flow/internal/workspace"
 )
 
 func (s *Server) ListDirectories(_ context.Context, req gen.ListDirectoriesRequestObject) (gen.ListDirectoriesResponseObject, error) {
@@ -27,7 +28,10 @@ func (s *Server) ListDirectories(_ context.Context, req gen.ListDirectoriesReque
 	if strings.ContainsRune(target, '\x00') {
 		return gen.ListDirectories400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_path", "path contains invalid characters")}, nil
 	}
-	cleanTarget := filepath.Clean(target)
+	cleanTarget, absErr := filepath.Abs(target)
+	if absErr != nil {
+		return gen.ListDirectories400JSONResponse{ErrorResponseJSONResponse: errPayload("invalid_path", absErr.Error())}, nil
+	}
 	info, err := os.Stat(cleanTarget)
 	if err != nil {
 		return gen.ListDirectories400JSONResponse{ErrorResponseJSONResponse: errPayload("not_found", fmt.Sprintf("cannot access directory: %v", err))}, nil
@@ -43,10 +47,14 @@ func (s *Server) ListDirectories(_ context.Context, req gen.ListDirectoriesReque
 
 	entries := make([]gen.DirectoryEntry, 0, len(dirEntries))
 	for _, de := range dirEntries {
-		if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
+		if strings.HasPrefix(de.Name(), ".") {
 			continue
 		}
 		full := filepath.Join(cleanTarget, de.Name())
+		subInfo, statErr := os.Stat(full)
+		if statErr != nil || !subInfo.IsDir() {
+			continue
+		}
 		_, gitErr := os.Stat(filepath.Join(full, ".git"))
 		entries = append(entries, gen.DirectoryEntry{
 			Name:      de.Name(),
@@ -84,12 +92,14 @@ func (s *Server) SaveProjectConfig(ctx context.Context, req gen.SaveProjectConfi
 		}
 		return nil, err
 	}
-	cfgDir := filepath.Join(filepath.Clean(proj.RepoPath), ".vflow")
+	_, cfgDir, cfgPath, resolveErr := workspace.ResolveProjectConfigPath(proj.RepoPath)
+	if resolveErr != nil {
+		return gen.SaveProjectConfig400JSONResponse{ErrorResponseJSONResponse: errPayload("validation_error", resolveErr.Error())}, nil
+	}
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		return gen.SaveProjectConfig400JSONResponse{ErrorResponseJSONResponse: errPayload("write_failed", err.Error())}, nil
 	}
-	cfgPath := filepath.Join(cfgDir, "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte(req.Body.YamlContent), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(req.Body.YamlContent), 0o600); err != nil { //nolint:gosec // Non-symlink path strictly inside resolvedRepo.
 		return gen.SaveProjectConfig400JSONResponse{ErrorResponseJSONResponse: errPayload("write_failed", err.Error())}, nil
 	}
 	s.recordAudit(ctx, proj.ID, "user:local", "project:"+proj.ID, "save_config", "allow", "ok", cfgPath)
@@ -208,6 +218,18 @@ func (s *Server) RequestRunIntegration(ctx context.Context, req gen.RequestRunIn
 }
 
 func (s *Server) recordAudit(ctx context.Context, projectID, actor, resource, action, decision, result, detail string) {
+	if s.audit != nil {
+		_, _ = s.audit.Record(ctx, domain.AuditLog{
+			ProjectID:      projectID,
+			Actor:          actor,
+			Resource:       resource,
+			Action:         action,
+			PolicyDecision: decision,
+			Result:         result,
+			Detail:         detail,
+		})
+		return
+	}
 	if s.redactor != nil {
 		detail = s.redactor.Redact(detail)
 		resource = s.redactor.Redact(resource)

@@ -9,12 +9,15 @@ import {
 	DiffViewer,
 	IconWell,
 	Kbd,
+	ModalDialog,
 	PageHeader,
+	SelectInput,
 	SimpleTooltip,
 	StatCard,
 	StatusBadge,
 	TooltipProvider,
 	t,
+	useToastStore,
 	VFlowBrandMark,
 	WorkflowNodeIcon,
 } from "./index.js";
@@ -118,5 +121,74 @@ describe("@vflow/ui components", () => {
 		fireEvent.focus(btn);
 		expect(await screen.findByRole("tooltip")).toBeTruthy();
 		expect(btn.getAttribute("data-state")).toBe("instant-open");
+	});
+
+	it("renders StatCard as div without onClick and button with onClick", () => {
+		const onClick = vi.fn();
+		const { container, rerender } = render(<StatCard label="Static" value={4} />);
+		expect(container.querySelector("div.vf-stat-card")).toBeTruthy();
+		expect(container.querySelector("button.vf-stat-card")).toBeNull();
+
+		rerender(<StatCard label="Clickable" value={7} onClick={onClick} />);
+		const btn = container.querySelector("button.vf-stat-card");
+		expect(btn).toBeTruthy();
+		if (btn) fireEvent.click(btn);
+		expect(onClick).toHaveBeenCalledTimes(1);
+	});
+
+	it("handles deleted file meta lines and resets stale selectedFile in DiffViewer", () => {
+		const patch = [
+			"diff --git a/old.ts b/old.ts",
+			"deleted file mode 100644",
+			"--- a/old.ts",
+			"+++ /dev/null",
+			"@@ -1 +0,0 @@",
+			"-const gone = true;",
+			"\\ No newline at end of file",
+		].join("\n");
+		const { rerender } = render(
+			<DiffViewer
+				patch={patch}
+				files={[{ path: "old.ts", status: "deleted", additions: 0, deletions: 1 }]}
+			/>,
+		);
+		fireEvent.click(screen.getByText("old.ts"));
+		expect(screen.getByText(/1 file\(s\) changed — old\.ts/)).toBeTruthy();
+
+		rerender(
+			<DiffViewer
+				patch={patch}
+				files={[{ path: "new.ts", status: "added", additions: 1, deletions: 0 }]}
+			/>,
+		);
+		expect(screen.queryByText(/— old\.ts/)).toBeNull();
+	});
+
+	it("dismisses toasts immediately via useToastStore", () => {
+		useToastStore.setState({ items: [] });
+		useToastStore.getState().push("Saved", "success");
+		const items = useToastStore.getState().items;
+		expect(items).toHaveLength(1);
+		if (items[0]) {
+			useToastStore.getState().dismiss(items[0].id);
+		}
+		expect(useToastStore.getState().items).toHaveLength(0);
+	});
+
+	it("applies pr-8 chevron clearance on SelectInput and scroll bounds on ModalDialog", () => {
+		const { container } = render(
+			<>
+				<SelectInput aria-label="Choose" defaultValue="a">
+					<option value="a">Option A</option>
+				</SelectInput>
+				<ModalDialog open={true} onOpenChange={() => {}} title="Scrollable Modal">
+					<div>Body</div>
+				</ModalDialog>
+			</>,
+		);
+		const select = container.querySelector("select");
+		expect(select?.className).toContain("pr-8");
+		const dialog = screen.getByRole("dialog");
+		expect(dialog.className).toContain("max-h-[calc(100vh-2rem)]");
 	});
 });

@@ -69,6 +69,7 @@ func (s *Scheduler) RunDAG(ctx context.Context, tasks []domain.Task, deps []doma
 
 	var (
 		mu       sync.Mutex
+		wg       sync.WaitGroup
 		doneCnt  int
 		inFlight = make(map[string]bool)
 		sem      = make(chan struct{}, s.maxConcurrency)
@@ -83,11 +84,20 @@ func (s *Scheduler) RunDAG(ctx context.Context, tasks []domain.Task, deps []doma
 				continue
 			}
 			inFlight[id] = true
+			wg.Add(1)
 			go func(task domain.Task) {
-				sem <- struct{}{}
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
 				defer func() { <-sem }()
 				err := s.executeWithRetries(ctx, task, runner)
-				resCh <- outcome{taskID: task.ID, err: err}
+				select {
+				case resCh <- outcome{taskID: task.ID, err: err}:
+				case <-ctx.Done():
+				}
 			}(t)
 		}
 	}
@@ -120,6 +130,7 @@ func (s *Scheduler) RunDAG(ctx context.Context, tasks []domain.Task, deps []doma
 	for doneCnt < len(tasks) {
 		select {
 		case <-ctx.Done():
+			wg.Wait()
 			return ctx.Err()
 		case res := <-resCh:
 			doneCnt++

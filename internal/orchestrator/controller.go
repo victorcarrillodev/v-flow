@@ -19,9 +19,25 @@ type Controller struct {
 	engine *WorkflowEngine
 
 	mu         sync.Mutex
+	wg         sync.WaitGroup
 	daemonCtx  context.Context
 	execCancel map[string]context.CancelFunc
 	runCancel  map[string]context.CancelFunc
+}
+
+// Wait blocks until all active execution goroutines finish or ctx expires.
+func (c *Controller) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		c.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // NewController constructs a daemon-scoped execution Controller.
@@ -82,7 +98,9 @@ func (c *Controller) StartWorkflow(project domain.Project, wfID string, def doma
 	c.execCancel[ex.ID] = cancel
 	c.mu.Unlock()
 
+	c.wg.Add(1)
 	go func() {
+		defer c.wg.Done()
 		defer func() {
 			cancel()
 			c.mu.Lock()
@@ -97,13 +115,32 @@ func (c *Controller) StartWorkflow(project domain.Project, wfID string, def doma
 
 // ResumeExecution resumes a paused execution from its persisted WorkflowCheckpoint.
 func (c *Controller) ResumeExecution(executionID string) (domain.Execution, error) {
+	c.mu.Lock()
+	if _, alreadyRunning := c.execCancel[executionID]; alreadyRunning {
+		c.mu.Unlock()
+		return domain.Execution{}, fmt.Errorf("%w: execution %s is already running", domain.ErrConflict, executionID)
+	}
+	c.mu.Unlock()
+
 	ex, err := c.db.GetExecution(c.daemonCtx, executionID)
 	if err != nil {
 		return domain.Execution{}, err
 	}
+	if ex.Status != domain.ExecutionPaused {
+		return domain.Execution{}, fmt.Errorf("%w: execution %s status is %s, expected paused", domain.ErrConflict, executionID, ex.Status)
+	}
 	cp, err := c.db.GetWorkflowCheckpoint(c.daemonCtx, executionID)
 	if err != nil {
 		return domain.Execution{}, fmt.Errorf("%w: no checkpoint for execution %s", domain.ErrValidation, executionID)
+	}
+	if cp.ApprovalID != "" {
+		app, appErr := c.db.GetApproval(c.daemonCtx, cp.ApprovalID)
+		if appErr != nil {
+			return domain.Execution{}, fmt.Errorf("%w: approval %s not found", domain.ErrApprovalRequired, cp.ApprovalID)
+		}
+		if app.Status != domain.ApprovalApproved || (app.GateType == domain.GateDirtyWorkingTree && app.ChosenOption == "cancel") {
+			return domain.Execution{}, fmt.Errorf("%w: approval %s is %s", domain.ErrApprovalRequired, cp.ApprovalID, app.Status)
+		}
 	}
 	wf, err := c.db.GetWorkflow(c.daemonCtx, ex.WorkflowID)
 	if err != nil {
@@ -118,15 +155,22 @@ func (c *Controller) ResumeExecution(executionID string) (domain.Execution, erro
 		return domain.Execution{}, err
 	}
 
-	_ = c.db.UpdateExecutionStatus(c.daemonCtx, ex.ID, domain.ExecutionRunning, "", ex.StartedAt, nil)
-	ex.Status = domain.ExecutionRunning
-
 	runCtx, cancel := context.WithCancel(c.daemonCtx)
 	c.mu.Lock()
+	if _, alreadyRunning := c.execCancel[ex.ID]; alreadyRunning {
+		c.mu.Unlock()
+		cancel()
+		return domain.Execution{}, fmt.Errorf("%w: execution %s is already running", domain.ErrConflict, executionID)
+	}
 	c.execCancel[ex.ID] = cancel
 	c.mu.Unlock()
 
+	_ = c.db.UpdateExecutionStatus(c.daemonCtx, ex.ID, domain.ExecutionRunning, "", ex.StartedAt, nil)
+	ex.Status = domain.ExecutionRunning
+
+	c.wg.Add(1)
 	go func() {
+		defer c.wg.Done()
 		defer func() {
 			cancel()
 			c.mu.Lock()

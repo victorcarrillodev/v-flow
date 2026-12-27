@@ -2,6 +2,9 @@ package tui
 
 import (
 	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -34,7 +37,12 @@ type Snapshot struct {
 
 type snapshotMsg Snapshot
 type eventMsg domain.Event
-type statusMsg string
+type statusMsg struct {
+	text  string
+	isErr bool
+}
+type wsStatusMsg string
+type refreshTickMsg int
 
 // Model is the Bubble Tea operational TUI model (lazygit/k9s style).
 type Model struct {
@@ -50,6 +58,9 @@ type Model struct {
 	filter     string
 	showHelp   bool
 	statusText string
+	statusErr  bool
+	wsStatus   string
+	refreshSeq int
 
 	projects     []domain.Project
 	tasks        []domain.Task
@@ -75,27 +86,40 @@ func NewModel(ctx context.Context, c *client.Client) Model {
 
 // Run starts the interactive Bubble Tea program.
 func Run(ctx context.Context, c *client.Client) error {
-	p := tea.NewProgram(NewModel(ctx, c), tea.WithAltScreen())
+	p := tea.NewProgram(NewModel(ctx, c), tea.WithAltScreen(), tea.WithContext(ctx))
+	var wg sync.WaitGroup
+	var wsCancel context.CancelFunc
 	if c != nil {
-		wsCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
+		var wsCtx context.Context
+		wsCtx, wsCancel = context.WithCancel(ctx)
+		ch := make(chan domain.Event, 64)
+		var lastSeq atomic.Int64
+
+		wg.Add(2)
 		go func() {
-			ch := make(chan domain.Event, 64)
-			go func() {
-				defer close(ch)
-				var lastSeq int64
-				for wsCtx.Err() == nil {
-					_ = c.StreamEvents(wsCtx, lastSeq, ch)
-					if wsCtx.Err() != nil {
-						return
-					}
-					select {
-					case <-wsCtx.Done():
-						return
-					case <-time.After(time.Second):
-					}
+			defer wg.Done()
+			defer close(ch)
+			backoff := time.Second
+			for wsCtx.Err() == nil {
+				err := c.StreamEvents(wsCtx, lastSeq.Load(), ch)
+				if wsCtx.Err() != nil {
+					return
 				}
-			}()
+				if err != nil {
+					p.Send(wsStatusMsg("WS reconnecting: " + err.Error()))
+				}
+				select {
+				case <-wsCtx.Done():
+					return
+				case <-time.After(backoff):
+				}
+				if backoff < 15*time.Second {
+					backoff = min(backoff*2, 15*time.Second)
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
 			for {
 				select {
 				case <-wsCtx.Done():
@@ -104,12 +128,22 @@ func Run(ctx context.Context, c *client.Client) error {
 					if !ok {
 						return
 					}
+					for {
+						cur := lastSeq.Load()
+						if evt.Seq <= cur || lastSeq.CompareAndSwap(cur, evt.Seq) {
+							break
+						}
+					}
 					p.Send(eventMsg(evt))
 				}
 			}
 		}()
 	}
 	_, err := p.Run()
+	if wsCancel != nil {
+		wsCancel()
+	}
+	wg.Wait()
 	return err
 }
 
@@ -128,16 +162,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case snapshotMsg:
+		if msg.Projects != nil {
+			m.projects = msg.Projects
+		}
+		if msg.Tasks != nil {
+			m.tasks = msg.Tasks
+		}
+		if msg.Approvals != nil {
+			m.approvals = msg.Approvals
+		}
+		if msg.Agents != nil {
+			m.agents = msg.Agents
+		}
+		if msg.Capabilities != nil {
+			m.capabilities = msg.Capabilities
+		}
+		if msg.AuditLogs != nil {
+			m.auditLogs = msg.AuditLogs
+		}
 		if msg.Err != nil {
 			m.statusText = "Error: " + msg.Err.Error()
-			return m, nil
+			m.statusErr = true
+		} else if m.statusErr {
+			m.statusText = ""
+			m.statusErr = false
 		}
-		m.projects = msg.Projects
-		m.tasks = msg.Tasks
-		m.approvals = msg.Approvals
-		m.agents = msg.Agents
-		m.capabilities = msg.Capabilities
-		m.auditLogs = msg.AuditLogs
 		m.clampCursor()
 		return m, nil
 
@@ -146,14 +195,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if evt.Seq > m.lastSeq {
 			m.lastSeq = evt.Seq
 		}
+		m.wsStatus = ""
 		m.liveEvents = append([]domain.Event{evt}, m.liveEvents...)
 		if len(m.liveEvents) > 30 {
 			m.liveEvents = m.liveEvents[:30]
 		}
+		if shouldRefreshOnEvent(evt.Type) {
+			m.refreshSeq++
+			seq := m.refreshSeq
+			return m, tea.Tick(180*time.Millisecond, func(time.Time) tea.Msg {
+				return refreshTickMsg(seq)
+			})
+		}
+		return m, nil
+
+	case refreshTickMsg:
+		if int(msg) == m.refreshSeq {
+			return m, m.fetchSnapshotCmd()
+		}
+		return m, nil
+
+	case wsStatusMsg:
+		m.wsStatus = string(msg)
 		return m, nil
 
 	case statusMsg:
-		m.statusText = string(msg)
+		m.statusText = msg.text
+		m.statusErr = msg.isErr
+		if msg.isErr {
+			return m, nil
+		}
 		return m, m.fetchSnapshotCmd()
 
 	case tea.KeyMsg:
@@ -162,31 +233,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if m.filtering {
-		switch msg.Type {
-		case tea.KeyEsc, tea.KeyEnter:
-			m.filtering = false
-			m.clampCursor()
-		case tea.KeyBackspace:
-			if len(m.filter) > 0 {
-				_, size := utf8.DecodeLastRuneInString(m.filter)
-				m.filter = m.filter[:len(m.filter)-size]
-			}
-		case tea.KeyRunes:
-			m.filter += string(msg.Runes)
-		case tea.KeySpace:
-			m.filter += " "
+func shouldRefreshOnEvent(evtType string) bool {
+	for _, prefix := range []string{"approval.", "task.", "run.", "capability.", "project.", "agent."} {
+		if strings.HasPrefix(evtType, prefix) {
+			return true
 		}
-		return m, nil
+	}
+	return false
+}
+
+func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.filtering {
+		return m.handleFilterKey(msg)
 	}
 
-	switch key {
+	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	case "1", "2", "3", "4", "5", "6":
-		m.tab = int(key[0] - '1')
+		m.tab = int(msg.String()[0] - '1')
 		m.cursor = 0
 		return m, nil
 	case "h", "left":
@@ -230,6 +295,34 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.scanSelectedProjectCmd()
 	case "D":
 		return m, m.detectAgentsCmd()
+	}
+	return m, nil
+}
+
+func (m Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "ctrl+c" {
+		return m, tea.Quit
+	}
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.filtering = false
+		m.filter = ""
+		m.clampCursor()
+	case tea.KeyEnter:
+		m.filtering = false
+		m.clampCursor()
+	case tea.KeyBackspace:
+		if len(m.filter) > 0 {
+			_, size := utf8.DecodeLastRuneInString(m.filter)
+			m.filter = m.filter[:len(m.filter)-size]
+			m.clampCursor()
+		}
+	case tea.KeyRunes:
+		m.filter += string(msg.Runes)
+		m.clampCursor()
+	case tea.KeySpace:
+		m.filter += " "
+		m.clampCursor()
 	}
 	return m, nil
 }

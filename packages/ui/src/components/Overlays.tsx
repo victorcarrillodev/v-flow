@@ -14,6 +14,7 @@ export function ModalDialog({
 	tone = "accent",
 	children,
 	maxWidthClass = "max-w-lg",
+	closeLabel = "Close",
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -23,6 +24,7 @@ export function ModalDialog({
 	tone?: SemanticTone;
 	children: ReactNode;
 	maxWidthClass?: string;
+	closeLabel?: string;
 }) {
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -34,7 +36,7 @@ export function ModalDialog({
 				<Dialog.Content
 					{...(description ? {} : { "aria-describedby": undefined })}
 					className={cn(
-						"vf-animate-in fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg p-5",
+						"vf-animate-in fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg p-5",
 						maxWidthClass,
 					)}
 					style={{
@@ -64,7 +66,7 @@ export function ModalDialog({
 							</div>
 						</div>
 						<Dialog.Close
-							aria-label="Close"
+							aria-label={closeLabel}
 							className="vf-btn vf-btn-ghost p-1.5"
 							style={{ color: "var(--vf-text-muted)" }}
 						>
@@ -86,6 +88,7 @@ export function SlideDrawer({
 	icon,
 	tone = "approval",
 	children,
+	closeLabel = "Close",
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -94,6 +97,7 @@ export function SlideDrawer({
 	icon?: ReactNode;
 	tone?: SemanticTone;
 	children: ReactNode;
+	closeLabel?: string;
 }) {
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -132,7 +136,7 @@ export function SlideDrawer({
 							</div>
 						</div>
 						<Dialog.Close
-							aria-label="Close"
+							aria-label={closeLabel}
 							className="vf-btn vf-btn-ghost p-1.5"
 							style={{ color: "var(--vf-text-muted)" }}
 						>

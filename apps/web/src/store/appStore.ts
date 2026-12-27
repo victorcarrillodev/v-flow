@@ -1,6 +1,7 @@
 import { type DomainEvent, VFlowClient } from "@vflow/api-client";
 import type { Locale } from "@vflow/ui";
 import { create } from "zustand";
+import { isTauriRuntime } from "./daemonConnection.js";
 
 export type SectionId =
 	"overview" | "projects" | "tasks" | "workflows" | "agents" | "capabilities" | "settings";
@@ -24,7 +25,7 @@ function writeStorage(key: string, value: string): void {
 }
 
 export function detectRuntimeActor(): string {
-	if (typeof window !== "undefined" && "__TAURI__" in window) {
+	if (isTauriRuntime()) {
 		return "desktop:local";
 	}
 	return "web:local";
@@ -60,7 +61,6 @@ interface AppState {
 	toggleTheme: () => void;
 	toggleLocale: () => void;
 	toggleSidebar: () => void;
-	setSidebarCollapsed: (collapsed: boolean) => void;
 	setPaletteOpen: (open: boolean) => void;
 	setWsState: (state: "connecting" | "open" | "closed") => void;
 	setDaemonError: (err: string | null) => void;
@@ -105,10 +105,6 @@ export const useAppStore = create<AppState>((set) => ({
 			writeStorage("vflow.sidebarCollapsed", String(next));
 			return { sidebarCollapsed: next };
 		}),
-	setSidebarCollapsed: (sidebarCollapsed) => {
-		writeStorage("vflow.sidebarCollapsed", String(sidebarCollapsed));
-		set({ sidebarCollapsed });
-	},
 	setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
 	setWsState: (wsState) => set({ wsState }),
 	setDaemonError: (daemonError) => set({ daemonError }),
@@ -121,9 +117,12 @@ export const useAppStore = create<AppState>((set) => ({
 	},
 	setSelectedRunId: (selectedRunId) => set({ selectedRunId }),
 	pushEvent: (evt) =>
-		set((s) => ({
-			liveEvents: [evt, ...s.liveEvents].slice(0, 250),
-		})),
+		set((s) => {
+			if (s.liveEvents.some((e) => e.id === evt.id || e.seq === evt.seq)) {
+				return s;
+			}
+			return { liveEvents: [evt, ...s.liveEvents].slice(0, 250) };
+		}),
 }));
 
 export const apiClient = new VFlowClient({

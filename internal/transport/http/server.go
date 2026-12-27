@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
+	"github.com/victorcarrillodev/v-flow/internal/logging"
+	"github.com/victorcarrillodev/v-flow/internal/policy"
 	"github.com/victorcarrillodev/v-flow/internal/storage"
 	"github.com/victorcarrillodev/v-flow/internal/transport/http/gen"
 )
@@ -20,6 +23,7 @@ type Server struct {
 	startedAt    time.Time
 	db           *storage.DB
 	bus          domain.EventBus
+	audit        *policy.AuditService
 	redactor     domain.SecretRedactor
 	logger       *slog.Logger
 	pingInterval time.Duration
@@ -41,7 +45,6 @@ type ServerHooks struct {
 	VerifyRun          func(ctx context.Context, runID string) (domain.VerificationReport, error)
 	RunWorkflow        func(ctx context.Context, workflowID string, vars map[string]string) (domain.Execution, error)
 	ResumeExecution    func(ctx context.Context, executionID string) (domain.Execution, error)
-	ValidateWF         func(ctx context.Context, yamlContent string) ([]string, error)
 	GetRunDiff         func(ctx context.Context, runID string) (domain.DiffReport, error)
 	RequestIntegration func(ctx context.Context, runID string, mode domain.IntegrationMode, targetBranch, commitMsg, actor string) (domain.Approval, error)
 	IntegrateRun       func(ctx context.Context, runID, approvalID string, mode domain.IntegrationMode, targetBranch, commitMsg string) (domain.IntegrationResult, error)
@@ -59,6 +62,7 @@ type Config struct {
 	Token        string
 	DB           *storage.DB
 	Bus          domain.EventBus
+	Audit        *policy.AuditService
 	Redactor     domain.SecretRedactor
 	Logger       *slog.Logger
 	PingInterval time.Duration
@@ -78,12 +82,17 @@ func NewServer(cfg Config) (*Server, error) {
 		logger = slog.Default()
 	}
 
+	auditSvc := cfg.Audit
+	if auditSvc == nil && cfg.DB != nil {
+		auditSvc = policy.NewAuditService(cfg.DB, cfg.Redactor)
+	}
 	s := &Server{
 		version:      cfg.Version,
 		token:        cfg.Token,
 		startedAt:    time.Now().UTC(),
 		db:           cfg.DB,
 		bus:          cfg.Bus,
+		audit:        auditSvc,
 		redactor:     cfg.Redactor,
 		logger:       logger,
 		pingInterval: cfg.PingInterval,
@@ -93,7 +102,38 @@ func NewServer(cfg Config) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/events/ws", s.handleEventsWS)
 
-	strictHandler := gen.NewStrictHandler(s, nil)
+	strictHandler := gen.NewStrictHandlerWithOptions(s, nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			msg := "invalid request payload"
+			if err != nil {
+				msg = err.Error()
+				if s.redactor != nil {
+					msg = s.redactor.Redact(msg)
+				}
+			}
+			writeJSONError(w, http.StatusBadRequest, "bad_request", msg, logging.CorrelationIDFromContext(r.Context()))
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			corrID := logging.CorrelationIDFromContext(r.Context())
+			switch {
+			case errors.Is(err, domain.ErrValidation):
+				msg := err.Error()
+				if s.redactor != nil {
+					msg = s.redactor.Redact(msg)
+				}
+				writeJSONError(w, http.StatusBadRequest, "validation_error", msg, corrID)
+			case errors.Is(err, domain.ErrNotFound):
+				writeJSONError(w, http.StatusNotFound, "not_found", "resource not found", corrID)
+			case errors.Is(err, domain.ErrConflict):
+				writeJSONError(w, http.StatusConflict, "conflict", "resource conflict", corrID)
+			case errors.Is(err, domain.ErrUnauthorized):
+				writeJSONError(w, http.StatusForbidden, "forbidden", "forbidden", corrID)
+			default:
+				s.logger.ErrorContext(r.Context(), "internal handler error", "error", err, "path", r.URL.Path)
+				writeJSONError(w, http.StatusInternalServerError, "internal_error", "internal server error", corrID)
+			}
+		},
+	})
 	gen.HandlerFromMux(strictHandler, mux)
 
 	s.httpServer = &http.Server{
@@ -101,7 +141,7 @@ func NewServer(cfg Config) (*Server, error) {
 		Handler:           s.securityMiddleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       120 * time.Second,
 	}
 	return s, nil
@@ -140,7 +180,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 func ensureLoopback(addr string) error {
 	if addr == "" {
-		return nil
+		return fmt.Errorf("%w: listen address is required", domain.ErrValidation)
 	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {

@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -238,6 +240,7 @@ func (e *WorkflowEngine) executeExisting(
 		}
 
 		var wave []string
+		madeProgress := false
 		for id := range nodeMap {
 			if completed[id] || skipped[id] {
 				continue
@@ -263,6 +266,7 @@ func (e *WorkflowEngine) executeExisting(
 			}
 			if !anyActive {
 				skipped[id] = true
+				madeProgress = true
 				e.emit(ctx, ex, "", "", "node.skipped", map[string]string{"node_id": id, "node_type": string(nodeMap[id].Type)})
 				continue
 			}
@@ -270,6 +274,14 @@ func (e *WorkflowEngine) executeExisting(
 		}
 
 		if len(wave) == 0 {
+			if !madeProgress {
+				now := time.Now().UTC()
+				err := fmt.Errorf("%w: workflow stalled with unresolved cyclic or disconnected nodes", domain.ErrInvalidWorkflow)
+				persistStatus(domain.ExecutionFailed, err.Error(), &now)
+				ex.Status = domain.ExecutionFailed
+				ex.ErrorMsg = err.Error()
+				return ex, err
+			}
 			continue
 		}
 		sort.Strings(wave)
@@ -300,6 +312,14 @@ func (e *WorkflowEngine) executeExisting(
 		for _, out := range outcomes {
 			node := nodeMap[out.nodeID]
 			if out.err != nil {
+				if errors.Is(out.err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+					now := time.Now().UTC()
+					persistStatus(domain.ExecutionCancelled, out.err.Error(), &now)
+					_ = e.db.DeleteWorkflowCheckpoint(context.Background(), ex.ID)
+					ex.Status = domain.ExecutionCancelled
+					ex.ErrorMsg = out.err.Error()
+					return ex, out.err
+				}
 				now := time.Now().UTC()
 				errMsg := out.err.Error()
 				if e.redactor != nil {

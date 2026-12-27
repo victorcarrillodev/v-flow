@@ -65,7 +65,7 @@ func (e *Engine) Evaluate(req Request) Decision {
 	if req.SecurityDenied || req.TrustStatus == domain.TrustBlocked {
 		return Decision{Allowed: false, Layer: LayerSecurity, Reason: "blocked by immutable security policy"}
 	}
-	if req.TrustStatus == domain.TrustQuarantined {
+	if req.TrustStatus == domain.TrustQuarantined || (req.TrustStatus != "" && req.TrustStatus != domain.TrustTrusted) || req.Action == "use_quarantined_capability" {
 		return Decision{
 			Allowed:       false,
 			NeedsApproval: true,

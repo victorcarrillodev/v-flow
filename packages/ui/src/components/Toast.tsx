@@ -16,16 +16,27 @@ interface ToastState {
 	dismiss: (id: string) => void;
 }
 
+const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 export const useToastStore = create<ToastState>((set) => ({
 	items: [],
 	push: (title, variant = "info") => {
 		const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-		set((s) => ({ items: [...s.items.slice(-2), { id, title, variant }] }));
-		setTimeout(() => {
+		set((s) => ({ items: [...s.items.slice(-4), { id, title, variant }] }));
+		const timer = setTimeout(() => {
+			toastTimers.delete(id);
 			set((s) => ({ items: s.items.filter((i) => i.id !== id) }));
 		}, 4500);
+		toastTimers.set(id, timer);
 	},
-	dismiss: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+	dismiss: (id) => {
+		const timer = toastTimers.get(id);
+		if (timer) {
+			clearTimeout(timer);
+			toastTimers.delete(id);
+		}
+		set((s) => ({ items: s.items.filter((i) => i.id !== id) }));
+	},
 }));
 
 export const toast = {

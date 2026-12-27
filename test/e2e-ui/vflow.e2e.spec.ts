@@ -105,6 +105,8 @@ test.describe("V-Flow Spec 002 E2E & Visual Suite", () => {
 				stdio: "pipe",
 			},
 		);
+		daemonProc.stdout?.resume();
+		daemonProc.stderr?.resume();
 		await waitForHttp(`${daemonUrl}/api/v1/health`, 20_000);
 
 		viteProc = spawn(
@@ -121,17 +123,29 @@ test.describe("V-Flow Spec 002 E2E & Visual Suite", () => {
 				stdio: "pipe",
 			},
 		);
+		viteProc.stdout?.resume();
+		viteProc.stderr?.resume();
 		await waitForHttp(webUrl, 20_000);
 	});
 
 	test.afterAll(async () => {
-		const killChild = (proc: ChildProcess | null) => {
-			if (proc && !proc.killed) {
+		const killChild = (proc: ChildProcess | null) =>
+			new Promise<void>((resolve) => {
+				if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
+					resolve();
+					return;
+				}
+				const timer = setTimeout(() => {
+					if (proc.exitCode === null) proc.kill("SIGKILL");
+					resolve();
+				}, 3_000);
+				proc.once("exit", () => {
+					clearTimeout(timer);
+					resolve();
+				});
 				proc.kill("SIGTERM");
-			}
-		};
-		killChild(viteProc);
-		killChild(daemonProc);
+			});
+		await Promise.all([killChild(viteProc), killChild(daemonProc)]);
 		if (tmpDir && fs.existsSync(tmpDir)) {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}

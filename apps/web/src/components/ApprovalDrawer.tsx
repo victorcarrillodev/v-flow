@@ -31,11 +31,15 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 	const active = approvals.find((a) => a.id === selectedApprovalId) ?? approvals[0] ?? null;
 
 	useEffect(() => {
-		if (!active) return;
+		if (!approvalDrawerOpen || !active) return;
 		setNote("");
-		const allowed = active.payload?.allowed_actions?.split(",").map((s: string) => s.trim()) ?? [];
+		const allowed =
+			active.payload?.allowed_actions
+				?.split(",")
+				.map((s: string) => s.trim())
+				.filter(Boolean) ?? [];
 		setChosenOption(allowed[0] ?? "");
-	}, [active?.id, active?.payload?.allowed_actions]);
+	}, [approvalDrawerOpen, active?.id, active?.payload?.allowed_actions]);
 
 	const decideMutation = useMutation({
 		mutationFn: ({ id, decision }: { id: string; decision: "approved" | "rejected" }) =>
@@ -73,7 +77,7 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 		: [];
 
 	const riskTone =
-		active?.risk_level === "high"
+		active?.risk_level === "high" || active?.risk_level === "critical"
 			? "failed"
 			: active?.risk_level === "medium"
 				? "approval"
@@ -102,7 +106,7 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 									variant={app.id === active.id ? "amber" : "default"}
 									onClick={() => openApprovalDrawer(app.id)}
 								>
-									{app.gate_type}
+									{app.gate_type} · {app.id.slice(0, 6)}
 								</ActionButton>
 							))}
 						</div>
@@ -178,7 +182,10 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 						<ActionButton
 							variant="success"
 							icon={<CheckCircle2 size={14} aria-hidden="true" />}
-							loading={decideMutation.isPending}
+							loading={
+								decideMutation.isPending && decideMutation.variables?.decision === "approved"
+							}
+							disabled={decideMutation.isPending}
 							onClick={() => decideMutation.mutate({ id: active.id, decision: "approved" })}
 						>
 							{t(locale, "approve")}
@@ -186,7 +193,10 @@ export function ApprovalDrawer({ approvals }: { approvals: Approval[] }) {
 						<ActionButton
 							variant="danger"
 							icon={<XCircle size={14} aria-hidden="true" />}
-							loading={decideMutation.isPending}
+							loading={
+								decideMutation.isPending && decideMutation.variables?.decision === "rejected"
+							}
+							disabled={decideMutation.isPending}
 							onClick={() => decideMutation.mutate({ id: active.id, decision: "rejected" })}
 						>
 							{t(locale, "reject")}

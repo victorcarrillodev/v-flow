@@ -4,6 +4,7 @@ import {
 	AnsiLogConsole,
 	DiffViewer,
 	EmptyState,
+	getStatusMeta,
 	type Locale,
 	Panel,
 	StatusBadge,
@@ -117,7 +118,7 @@ export function RunDetailsPanels({
 			<Panel
 				title={t(locale, "verification_report")}
 				icon={<BadgeCheck size={14} />}
-				tone={report?.status === "passed" ? "succeeded" : "verifying"}
+				tone={report ? getStatusMeta(report.status).tone : "verifying"}
 			>
 				{!report ? (
 					<EmptyState icon={<BadgeCheck size={18} />} title={t(locale, "no_report_yet")} />
@@ -147,7 +148,10 @@ export function RunDetailsPanels({
 									</div>
 								</div>
 								{ch.log_summary && (
-									<div className="truncate text-xs" style={{ color: "var(--vf-text-muted)" }}>
+									<div
+										className="whitespace-pre-wrap break-words text-xs"
+										style={{ color: "var(--vf-text-muted)" }}
+									>
 										{ch.log_summary}
 									</div>
 								)}

@@ -26,11 +26,18 @@ func (m Model) View() string {
 	tabBar := strings.Join(tabs, " ")
 
 	items := m.currentItems()
+	bodyHeight := max(5, m.height-7)
 	var listLines []string
 	if len(items) == 0 {
 		listLines = append(listLines, tr(m.locale, "empty"))
 	} else {
-		for i, item := range items {
+		start := 0
+		if m.cursor >= bodyHeight {
+			start = m.cursor - bodyHeight + 1
+		}
+		end := min(len(items), start+bodyHeight)
+		for i := start; i < end; i++ {
+			item := items[i]
 			line := fmt.Sprintf("  %s  %s", statusStyle(item.status).Render(item.status), item.label)
 			if i == m.cursor {
 				line = selectedRowStyle.Render("> " + item.status + "  " + item.label)
@@ -44,13 +51,14 @@ func (m Model) View() string {
 		detail = tr(m.locale, "help_title") + "\n\n" + tr(m.locale, "help_bar")
 	}
 
-	leftWidth := (m.width / 2) - 4
-	if leftWidth < 30 {
-		leftWidth = 30
-	}
-	rightWidth := m.width - leftWidth - 8
-	if rightWidth < 30 {
-		rightWidth = 30
+	availW := max(24, m.width-8)
+	leftWidth := availW / 2
+	rightWidth := availW - leftWidth
+	if leftWidth >= 30 && rightWidth >= 30 {
+		// Balanced split when terminal is >= 68 cols.
+	} else if availW >= 40 {
+		leftWidth = availW / 2
+		rightWidth = availW - leftWidth
 	}
 
 	leftStyle, rightStyle := paneStyle, paneFocusedStyle
@@ -61,12 +69,24 @@ func (m Model) View() string {
 	rightPane := rightStyle.Width(rightWidth).Render(tr(m.locale, "detail") + "\n\n" + detail)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, leftPane, " ", rightPane)
 
-	footer := footerStyle.Render(tr(m.locale, "help_bar"))
+	var footerText string
 	if m.filtering {
-		footer = footerStyle.Render(fmt.Sprintf("%s: %s_", tr(m.locale, "filter"), m.filter))
-	} else if m.statusText != "" {
-		footer = footerStyle.Render(m.statusText + "  |  " + tr(m.locale, "help_bar"))
+		footerText = fmt.Sprintf("%s: %s_", tr(m.locale, "filter"), m.filter)
+	} else {
+		var parts []string
+		if m.filter != "" {
+			parts = append(parts, fmt.Sprintf("[%s: %s]", tr(m.locale, "filter"), m.filter))
+		}
+		if m.wsStatus != "" {
+			parts = append(parts, m.wsStatus)
+		}
+		if m.statusText != "" {
+			parts = append(parts, m.statusText)
+		}
+		parts = append(parts, tr(m.locale, "help_bar"))
+		footerText = strings.Join(parts, "  |  ")
 	}
+	footer := footerStyle.Render(footerText)
 
 	return strings.Join([]string{header, tabBar, body, footer}, "\n")
 }

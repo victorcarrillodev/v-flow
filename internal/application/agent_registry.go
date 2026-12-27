@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ type BinaryPathConfigurable interface {
 // AgentStore persists detected agent records.
 type AgentStore interface {
 	UpsertAgent(ctx context.Context, a domain.Agent) (domain.Agent, error)
+	GetAgent(ctx context.Context, id string) (domain.Agent, error)
 	ListAgents(ctx context.Context) ([]domain.Agent, error)
 }
 
@@ -137,14 +139,14 @@ func (r *AgentRegistry) HealthCheck(ctx context.Context, id string) (domain.Heal
 	var existing domain.Agent
 	foundExisting := false
 	if r.store != nil {
-		if agents, listErr := r.store.ListAgents(ctx); listErr == nil {
-			for _, a := range agents {
-				if a.ID == id {
-					existing = a
-					foundExisting = true
-					break
-				}
-			}
+		if a, getErr := r.store.GetAgent(ctx, id); getErr == nil {
+			existing = a
+			foundExisting = true
+		}
+	}
+	if cfgAd, ok := ad.(BinaryPathConfigurable); ok && existing.Config != nil {
+		if bp := strings.TrimSpace(existing.Config["binary_path"]); bp != "" {
+			cfgAd.SetBinaryPath(bp)
 		}
 	}
 	res, err := ad.HealthCheck(ctx)
@@ -171,7 +173,7 @@ func (r *AgentRegistry) HealthCheck(ctx context.Context, id string) (domain.Heal
 			}
 		}
 		now := time.Now().UTC()
-		_, _ = r.store.UpsertAgent(ctx, domain.Agent{
+		if _, upErr := r.store.UpsertAgent(ctx, domain.Agent{
 			ID:              desc.ID,
 			Name:            desc.Name,
 			AdapterType:     desc.AdapterType,
@@ -184,7 +186,9 @@ func (r *AgentRegistry) HealthCheck(ctx context.Context, id string) (domain.Heal
 			Capabilities:    desc.Capabilities,
 			Config:          existing.Config,
 			LastCheckedAt:   &now,
-		})
+		}); upErr != nil {
+			return domain.HealthResult{}, fmt.Errorf("persist agent health %s: %w", id, upErr)
+		}
 	}
 	return res, nil
 }
@@ -194,16 +198,11 @@ func (r *AgentRegistry) GetStoredConfig(ctx context.Context, id string) map[stri
 	if r.store == nil {
 		return nil
 	}
-	agents, err := r.store.ListAgents(ctx)
+	a, err := r.store.GetAgent(ctx, id)
 	if err != nil {
 		return nil
 	}
-	for _, a := range agents {
-		if a.ID == id {
-			return a.Config
-		}
-	}
-	return nil
+	return a.Config
 }
 
 // FindFallbackCandidates returns available agents supporting requiredCaps, excluding excludeIDs.

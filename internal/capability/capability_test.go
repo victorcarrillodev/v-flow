@@ -85,3 +85,51 @@ func TestDiscoveryQuarantineHashChangeAndResolver(t *testing.T) {
 		t.Fatalf("expected re-quarantined with previous_sha256, got %+v", reloaded)
 	}
 }
+
+func TestDiscover_InRepoSymlinkSkillAndMissingRepo(t *testing.T) {
+	if _, err := capability.Discover("p-missing", filepath.Join(t.TempDir(), "does-not-exist")); err == nil {
+		t.Fatalf("expected error for nonexistent repository path")
+	}
+
+	tmp := t.TempDir()
+	repo := filepath.Join(tmp, "repo")
+	skillSrc := filepath.Join(repo, ".agents", "skills", "demo-skill")
+	if err := os.MkdirAll(skillSrc, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(skillSrc, "SKILL.md"), []byte("---\nname: demo-skill\ndescription: demo\n---\n"), 0o600); err != nil {
+		t.Fatalf("write skill: %v", err)
+	}
+	claudeSkills := filepath.Join(repo, ".claude", "skills")
+	if err := os.MkdirAll(claudeSkills, 0o700); err != nil {
+		t.Fatalf("mkdir .claude/skills: %v", err)
+	}
+	if err := os.Symlink(filepath.Join("..", "..", ".agents", "skills", "demo-skill"), filepath.Join(claudeSkills, "linked-skill")); err != nil {
+		t.Fatalf("symlink in-repo skill: %v", err)
+	}
+
+	outside := filepath.Join(tmp, "outside-skill")
+	_ = os.MkdirAll(outside, 0o700)
+	_ = os.WriteFile(filepath.Join(outside, "SKILL.md"), []byte("# escape\n"), 0o600)
+	_ = os.Symlink(outside, filepath.Join(claudeSkills, "escape-skill"))
+
+	items, err := capability.Discover("p-sym", repo)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	var foundLinked, foundEscape bool
+	for _, item := range items {
+		if item.Ecosystem == "claude" && item.Name == "linked-skill" {
+			foundLinked = true
+		}
+		if item.Name == "escape-skill" {
+			foundEscape = true
+		}
+	}
+	if !foundLinked {
+		t.Fatalf("expected in-repo symlinked skill to be discovered, got %+v", items)
+	}
+	if foundEscape {
+		t.Fatalf("out-of-repo symlinked skill must be rejected")
+	}
+}

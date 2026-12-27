@@ -1,10 +1,15 @@
 package verification
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/victorcarrillodev/v-flow/internal/domain"
 )
 
 // CheckSpec describes a verification command declared in .vflow/config.yaml.
@@ -48,19 +53,45 @@ func DetectStack(repoPath string) []string {
 	return stack
 }
 
-// LoadProjectChecks reads verification commands declared in <repoOrWorktree>/.vflow/config.yaml.
-// Returns nil, nil when no config file exists.
+// LoadProjectChecks reads verification commands declared in <repoOrWorktree>/.vflow/config.yaml
+// without following symlinks and enforcing a 1 MiB cap. Returns nil, nil when no config file exists.
 func LoadProjectChecks(repoOrWorktreePath string) ([]CheckSpec, error) {
 	if repoOrWorktreePath == "" {
 		return nil, nil
 	}
-	cfgPath := filepath.Join(filepath.Clean(repoOrWorktreePath), ".vflow", "config.yaml")
-	data, err := os.ReadFile(cfgPath) //nolint:gosec // Explicitly reads project .vflow/config.yaml.
+	cleanRepo := filepath.Clean(repoOrWorktreePath)
+	resolvedRepo, err := filepath.EvalSymlinks(cleanRepo)
 	if err != nil {
-		if os.IsNotExist(err) {
+		return nil, fmt.Errorf("resolve repo path: %w", err)
+	}
+	cfgDir := filepath.Join(resolvedRepo, ".vflow")
+	if info, lErr := os.Lstat(cfgDir); lErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: .vflow symlink is not allowed", domain.ErrValidation)
+	}
+	cfgPath := filepath.Join(cfgDir, "config.yaml")
+	if info, lErr := os.Lstat(cfgPath); lErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%w: config.yaml symlink is not allowed", domain.ErrValidation)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: config.yaml must be a regular file", domain.ErrValidation)
+		}
+	}
+	const maxConfigBytes = 1 << 20
+	f, err := os.Open(cfgPath) //nolint:gosec // Non-symlink path strictly inside resolvedRepo.
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfigBytes {
+		return nil, fmt.Errorf("%w: .vflow/config.yaml exceeds 1 MiB limit", domain.ErrValidation)
 	}
 	var cfg ProjectConfigDraft
 	if err := yaml.Unmarshal(data, &cfg); err != nil {

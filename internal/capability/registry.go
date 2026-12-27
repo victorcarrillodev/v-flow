@@ -2,9 +2,11 @@ package capability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/victorcarrillodev/v-flow/internal/domain"
+	"github.com/victorcarrillodev/v-flow/internal/policy"
 	"github.com/victorcarrillodev/v-flow/internal/storage"
 )
 
@@ -17,13 +19,25 @@ type ScanSummary struct {
 
 // Registry manages capability discovery, SHA-256 quarantine, and trust approvals.
 type Registry struct {
-	db  *storage.DB
-	bus domain.EventBus
+	db    *storage.DB
+	bus   domain.EventBus
+	audit *policy.AuditService
 }
 
 // NewRegistry creates a CapabilityRegistry backed by SQLite.
 func NewRegistry(db *storage.DB, bus domain.EventBus) *Registry {
-	return &Registry{db: db, bus: bus}
+	return &Registry{
+		db:    db,
+		bus:   bus,
+		audit: policy.NewAuditService(db, nil),
+	}
+}
+
+// SetAuditService sets the policy AuditService used for redacted, correlated audit logging.
+func (r *Registry) SetAuditService(audit *policy.AuditService) {
+	if audit != nil {
+		r.audit = audit
+	}
 }
 
 // ScanProject discovers capabilities in repoPath and automatically quarantines any
@@ -38,7 +52,11 @@ func (r *Registry) ScanProject(ctx context.Context, projectID, repoPath string) 
 	for _, item := range items {
 		existing, getErr := r.db.GetCapability(ctx, item.ID)
 		needsQuarantine := false
+		unchanged := false
 		if getErr != nil {
+			if !errors.Is(getErr, domain.ErrNotFound) {
+				return summary, fmt.Errorf("lookup capability %s: %w", item.ID, getErr)
+			}
 			// New capability -> quarantine.
 			item.TrustStatus = domain.TrustQuarantined
 			needsQuarantine = true
@@ -51,17 +69,22 @@ func (r *Registry) ScanProject(ctx context.Context, projectID, repoPath string) 
 			item.TrustStatus = domain.TrustQuarantined
 			needsQuarantine = true
 		} else {
+			unchanged = true
 			item.TrustStatus = existing.TrustStatus
 			item.Metadata = existing.Metadata
 		}
 
-		saved, err := r.db.UpsertCapability(ctx, item)
-		if err != nil {
-			return summary, err
+		saved := existing
+		if !unchanged {
+			var upErr error
+			saved, upErr = r.db.UpsertCapability(ctx, item)
+			if upErr != nil {
+				return summary, upErr
+			}
 		}
 		if needsQuarantine {
 			summary.Quarantined++
-			app, err := r.db.CreateApproval(ctx, domain.Approval{
+			app, appErr := r.db.CreateApproval(ctx, domain.Approval{
 				ProjectID: projectID,
 				GateType:  domain.GateCapabilityQuarantine,
 				Status:    domain.ApprovalPending,
@@ -74,7 +97,10 @@ func (r *Registry) ScanProject(ctx context.Context, projectID, repoPath string) 
 					"previous_sha256": saved.Metadata["previous_sha256"],
 				},
 			})
-			if err == nil && r.bus != nil {
+			if appErr != nil {
+				return summary, fmt.Errorf("create quarantine approval for %s: %w", saved.ID, appErr)
+			}
+			if r.bus != nil {
 				_, _ = r.bus.Publish(ctx, domain.Event{
 					ProjectID: projectID,
 					Actor:     "system:capability_hub",
@@ -91,6 +117,11 @@ func (r *Registry) ScanProject(ctx context.Context, projectID, repoPath string) 
 // SetTrust transitions a capability's trust status, resolves any matching pending quarantine
 // approval, and logs an immutable audit entry.
 func (r *Registry) SetTrust(ctx context.Context, capID string, status domain.TrustStatus, actor, approvalID, note string) (domain.Capability, error) {
+	switch status {
+	case domain.TrustTrusted, domain.TrustBlocked, domain.TrustQuarantined:
+	default:
+		return domain.Capability{}, fmt.Errorf("%w: invalid trust status %q", domain.ErrValidation, status)
+	}
 	if actor == "" {
 		actor = "user:local"
 	}
@@ -98,31 +129,46 @@ func (r *Registry) SetTrust(ctx context.Context, capID string, status domain.Tru
 	if err != nil {
 		return domain.Capability{}, err
 	}
-	// Resolve matching pending quarantine approvals so they do not stay orphaned.
-	if pending, err := r.db.ListApprovals(ctx, string(domain.ApprovalPending)); err == nil {
-		decisionStatus := domain.ApprovalApproved
-		if status == domain.TrustBlocked {
-			decisionStatus = domain.ApprovalRejected
-		}
-		for _, app := range pending {
-			if app.GateType == domain.GateCapabilityQuarantine && app.Payload["capability_id"] == capID {
-				_, _ = r.db.DecideApproval(ctx, app.ID, decisionStatus, actor, note, string(status))
-				if approvalID == "" {
-					approvalID = app.ID
+	// Resolve matching pending quarantine approvals only when transitioning to trusted or blocked.
+	if status == domain.TrustTrusted || status == domain.TrustBlocked {
+		if pending, err := r.db.ListApprovals(ctx, string(domain.ApprovalPending)); err == nil {
+			decisionStatus := domain.ApprovalApproved
+			if status == domain.TrustBlocked {
+				decisionStatus = domain.ApprovalRejected
+			}
+			for _, app := range pending {
+				if app.GateType == domain.GateCapabilityQuarantine && app.Payload["capability_id"] == capID {
+					_, _ = r.db.DecidePendingApproval(ctx, app.ID, decisionStatus, actor, note, string(status))
+					if approvalID == "" {
+						approvalID = app.ID
+					}
 				}
 			}
 		}
 	}
-	_, _ = r.db.InsertAuditLog(ctx, domain.AuditLog{
-		ProjectID:      updated.ProjectID,
-		Actor:          actor,
-		Resource:       "capability:" + capID,
-		Action:         "set_trust",
-		PolicyDecision: string(status),
-		ApprovalID:     approvalID,
-		Result:         "ok",
-		Detail:         note,
-	})
+	if r.audit != nil {
+		_, _ = r.audit.Record(ctx, domain.AuditLog{
+			ProjectID:      updated.ProjectID,
+			Actor:          actor,
+			Resource:       "capability:" + capID,
+			Action:         "set_trust",
+			PolicyDecision: string(status),
+			ApprovalID:     approvalID,
+			Result:         "ok",
+			Detail:         note,
+		})
+	} else {
+		_, _ = r.db.InsertAuditLog(ctx, domain.AuditLog{
+			ProjectID:      updated.ProjectID,
+			Actor:          actor,
+			Resource:       "capability:" + capID,
+			Action:         "set_trust",
+			PolicyDecision: string(status),
+			ApprovalID:     approvalID,
+			Result:         "ok",
+			Detail:         note,
+		})
+	}
 	if r.bus != nil {
 		_, _ = r.bus.Publish(ctx, domain.Event{
 			ProjectID: updated.ProjectID,

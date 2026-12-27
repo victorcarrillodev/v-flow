@@ -96,6 +96,9 @@ export function CommandPalette({
 							role="combobox"
 							aria-expanded="true"
 							aria-controls="vf-command-list"
+							aria-activedescendant={
+								filtered.length > 0 ? `vf-command-option-${activeIndex}` : undefined
+							}
 							aria-label={placeholder}
 							value={query}
 							onChange={(e) => {
@@ -139,6 +142,16 @@ export function CommandPalette({
 								return (
 									<button
 										key={item.id}
+										id={`vf-command-option-${idx}`}
+										ref={
+											active
+												? (el) => {
+														if (el && typeof el.scrollIntoView === "function") {
+															el.scrollIntoView({ block: "nearest" });
+														}
+													}
+												: undefined
+										}
 										type="button"
 										role="option"
 										aria-selected={active}

@@ -40,7 +40,7 @@ export function CapabilityHubView() {
 	const { locale, selectedProjectId } = useAppStore();
 	const [cat, setCat] = useState("all");
 	const [search, setSearch] = useState("");
-	const [bindCap, setBindCap] = useState<Capability | null>(null);
+	const [bindCapId, setBindCapId] = useState<string>("");
 	const [targetType, setTargetType] = useState("project");
 	const [targetId, setTargetId] = useState("");
 
@@ -52,6 +52,8 @@ export function CapabilityHubView() {
 		queryKey: ["capabilities", selectedProjectId],
 		queryFn: () => apiClient.listCapabilities(selectedProjectId || undefined),
 	});
+	const caps = capsQ.data ?? [];
+	const bindCap: Capability | null = caps.find((c) => c.id === bindCapId) ?? null;
 	const bindingsQ = useQuery({
 		queryKey: ["cap-bindings", bindCap?.id],
 		queryFn: () => apiClient.listCapabilityBindings(bindCap?.id ?? ""),
@@ -97,7 +99,6 @@ export function CapabilityHubView() {
 		onError: (err) => toast.error(err instanceof Error ? err.message : "Binding failed"),
 	});
 
-	const caps = capsQ.data ?? [];
 	const filtered = caps.filter((c) => {
 		if (cat !== "all" && c.category !== cat) return false;
 		if (search.trim()) {
@@ -245,7 +246,10 @@ export function CapabilityHubView() {
 													<ActionButton
 														size="sm"
 														icon={<Link2 size={12} aria-hidden="true" />}
-														onClick={() => setBindCap(cap)}
+														onClick={() => {
+															setBindCapId(cap.id);
+															setTargetId("");
+														}}
 													>
 														Bind
 													</ActionButton>
@@ -287,7 +291,10 @@ export function CapabilityHubView() {
 			<ModalDialog
 				open={bindCap !== null}
 				onOpenChange={(open) => {
-					if (!open) setBindCap(null);
+					if (!open) {
+						setBindCapId("");
+						setTargetId("");
+					}
 				}}
 				icon={<Link2 size={15} />}
 				title={`Bindings: ${bindCap?.name ?? ""}`}

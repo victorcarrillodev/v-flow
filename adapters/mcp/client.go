@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"syscall"
 	"time"
 
 	"github.com/victorcarrillodev/v-flow/adapters/agents/clibase"
@@ -132,17 +134,37 @@ func (c *Client) callStdio(ctx context.Context, cfg ServerConfig, method string,
 	cmd := exec.CommandContext(callCtx, cfg.Binary, cfg.Args...) //nolint:gosec // Configured MCP stdio server binary.
 	cmd.Env = clibase.FilterEnv(os.Environ(), nil, nil)
 	cmd.Stdin = bytes.NewReader(append(reqBytes, '\n'))
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("mcp %s failed: %w (%s)", method, err, stderr.String())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	if stdout.Len() > maxResponseBytes {
+	cmd.WaitDelay = 2 * time.Second
+
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("mcp %s stdout pipe: %w", method, err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("mcp %s start failed: %w", method, err)
+	}
+	rawOut, readErr := io.ReadAll(io.LimitReader(stdoutPipe, maxResponseBytes+1))
+	waitErr := cmd.Wait()
+	if readErr != nil {
+		return nil, fmt.Errorf("mcp %s read failed: %w", method, readErr)
+	}
+	if len(rawOut) > maxResponseBytes {
 		return nil, fmt.Errorf("%w: mcp response exceeded %d bytes", domain.ErrValidation, maxResponseBytes)
 	}
+	if waitErr != nil {
+		return nil, fmt.Errorf("mcp %s failed: %w (%s)", method, waitErr, stderr.String())
+	}
 
-	scanner := bufio.NewScanner(&stdout)
+	scanner := bufio.NewScanner(bytes.NewReader(rawOut))
 	scanner.Buffer(make([]byte, 0, 64*1024), maxResponseBytes)
 	if !scanner.Scan() {
 		return nil, fmt.Errorf("mcp %s returned empty response", method)

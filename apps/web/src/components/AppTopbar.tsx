@@ -121,6 +121,8 @@ export function AppTopbar({
 
 			<div className="flex shrink-0 items-center gap-2">
 				<span
+					role="status"
+					title={wsLabel}
 					className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
 					style={{
 						background: wsBgVar,
@@ -137,7 +139,7 @@ export function AppTopbar({
 							className={wsState === "connecting" ? "animate-pulse" : ""}
 						/>
 					)}
-					<span className="hidden sm:inline">{wsLabel}</span>
+					<span className="sr-only sm:not-sr-only">{wsLabel}</span>
 				</span>
 
 				{approvals.length > 0 && (
@@ -154,6 +156,7 @@ export function AppTopbar({
 
 				<button
 					type="button"
+					aria-label={`${t(locale, "search_palette")} (Ctrl+K)`}
 					onClick={onOpenPalette}
 					className="vf-btn vf-btn-default px-2.5 py-1 text-xs"
 					style={{ color: "var(--vf-text-muted)" }}
@@ -179,6 +182,7 @@ export function AppTopbar({
 				<ActionButton
 					size="sm"
 					icon={<Globe size={13} aria-hidden="true" />}
+					ariaLabel={t(locale, "switch_lang")}
 					onClick={onToggleLocale}
 				>
 					{t(locale, "toggle_lang")}
